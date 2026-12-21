@@ -27,8 +27,7 @@
 #include "Metric.h"
 #include "ObjectAccessor.h"
 #include "OutdoorPvP/OutdoorPvPMgr.h"
-#include "RealmList.h"
-#include "Resolver.h"
+#include "Realm.h"
 #include "ScriptLoader.h"
 #include "ScriptMgr.h"
 #include "ScriptReloadMgr.h"
@@ -38,6 +37,7 @@
 #include "WorldSocketMgr.h"
 #include "AccountMgr.h"
 #include "../runtime/Services.h"
+#include <algorithm>
 
 namespace
 {
@@ -45,61 +45,58 @@ bool PrepareLocalRealm(uint16 Port)
 {
     auto Realms = LoginDatabase.Query("SELECT COUNT(*), MIN(id) FROM realmlist");
     auto Accounts = LoginDatabase.Query("SELECT COUNT(*), MIN(id) FROM account");
-    auto Characters = CharacterDatabase.Query("SELECT COUNT(*), MIN(account), MAX(account) FROM characters");
+    // Soft-deleted characters retain their owner in deleteInfos_Account.
+    auto Characters = CharacterDatabase.Query("SELECT COUNT(*), MIN(owner), MAX(owner) FROM "
+        "(SELECT CASE WHEN deleteDate IS NULL THEN account WHEN account = 0 THEN COALESCE(deleteInfos_Account, 0) "
+        "ELSE 0 END AS owner FROM characters)");
     if (!Realms || !Accounts || !Characters)
         return false;
 
     int RealmId = sConfigMgr->GetIntDefault("RealmID", 1);
     uint32 RealmCount = (*Realms)[0].GetUInt32();
     uint32 AccountCount = (*Accounts)[0].GetUInt32();
-    uint32 AccountId = (*Accounts)[1].GetUInt32();
-    if (RealmId <= 0 || RealmCount > 1 || (RealmCount && (*Realms)[1].GetUInt32() != uint32(RealmId))
-        || AccountCount > 1 || (AccountCount && !AccountId)
-        || ((*Characters)[0].GetUInt32() && (!AccountId || (*Characters)[1].GetUInt32() != AccountId || (*Characters)[2].GetUInt32() != AccountId)))
+    uint64 AccountId = (*Accounts)[1].GetUInt64();
+    if (RealmId <= 0 || RealmId > 255 || RealmCount > 1 || (RealmCount && (*Realms)[1].GetInt64() != RealmId)
+        || AccountCount > 1 || (AccountCount && (!AccountId || AccountId > UINT32_MAX))
+        || ((*Characters)[0].GetUInt32() && (!AccountId || (*Characters)[1].GetUInt64() != AccountId || (*Characters)[2].GetUInt64() != AccountId)))
     {
         TC_LOG_ERROR("server.worldserver", "Ambiguous local realm, account or character ownership. The save was not reassigned.");
-        return false;
-    }
-
-    auto Links = LoginDatabase.PQuery("SELECT COUNT(*) FROM realmcharacters WHERE realmid <> {} OR acctid <> {}", RealmId, AccountId);
-    if (!Links || (*Links)[0].GetUInt32())
-    {
-        TC_LOG_ERROR("server.worldserver", "Character counts refer to a different account or realm");
         return false;
     }
 
     if (!RealmCount)
         LoginDatabase.DirectPExecute("INSERT INTO realmlist(id, name, port, timezone) VALUES({}, 'RSC-SoloCraft', {}, 1)", RealmId, Port);
 
-    realm.Id.Realm = RealmId;
-    auto Local = LoginDatabase.PQuery("SELECT 1 FROM realmlist WHERE id = {} AND address = '127.0.0.1' "
-        "AND localAddress = '127.0.0.1' AND gamebuild = 12340", RealmId);
+    auto Local = LoginDatabase.PQuery("UPDATE realmlist SET flag = flag | {}, port = {} "
+        "WHERE id = {} AND address = '127.0.0.1' AND localAddress = '127.0.0.1' AND gamebuild = 12340 "
+        "RETURNING name, gamebuild, flag, allowedSecurityLevel", REALM_FLAG_OFFLINE, Port, RealmId);
     if (!Local)
     {
         TC_LOG_ERROR("server.worldserver", "The realm must use 127.0.0.1 and build 12340");
         return false;
     }
 
-    if (!AccountCount)
-    {
-        if (sAccountMgr->CreateAccount("dev", "dev") != AccountOpResult::AOR_OK || !AccountMgr::GetId("DEV"))
-        {
-            TC_LOG_ERROR("server.worldserver", "Could not initialize the local account");
-            return false;
-        }
-    }
+    realm.Id.Realm = RealmId;
+    realm.Port = Port;
+    realm.Name = (*Local)[0].GetString();
+    realm.Build = (*Local)[1].GetUInt32();
+    realm.Flags = RealmFlags((*Local)[2].GetUInt8());
+    realm.AllowedSecurityLevel = AccountTypes(std::min<uint32>((*Local)[3].GetUInt32(), SEC_ADMINISTRATOR));
 
-    LoginDatabase.DirectPExecute("UPDATE realmlist SET flag = flag | {}, port = {} WHERE id = {}", REALM_FLAG_OFFLINE, Port, RealmId);
+    if (!AccountCount && sAccountMgr->CreateAccount("dev", "dev") != AccountOpResult::AOR_OK)
+    {
+        TC_LOG_ERROR("server.worldserver", "Could not initialize the local account");
+        return false;
+    }
     return true;
 }
 
 void ClearOnlineAccounts();
-bool LoadRealmInfo(Trinity::Asio::IoContext& ioContext);
 }
 
 bool RSC::WorldService::Start(Trinity::Asio::IoContext& Context, uint16 Port)
 {
-    if (!PrepareLocalRealm(Port) || !LoadRealmInfo(Context) || realm.Port != Port)
+    if (!PrepareLocalRealm(Port))
         return false;
 
     ClearOnlineAccounts();
@@ -124,9 +121,11 @@ bool RSC::WorldService::Start(Trinity::Asio::IoContext& Context, uint16 Port)
         return false;
 
     _Listening = true;
-    LoginDatabase.DirectPExecute("UPDATE realmlist SET flag = flag & ~{}, population = 0 WHERE id = {}", REALM_FLAG_OFFLINE, realm.Id.Realm);
-    realm.PopulationLevel = 0.0f;
-    realm.Flags = RealmFlags(realm.Flags & ~uint32(REALM_FLAG_OFFLINE));
+    auto Online = LoginDatabase.PQuery("UPDATE realmlist SET flag = flag & ~{}, population = 0, icon = {}, timezone = {} "
+        "WHERE id = {} RETURNING flag", REALM_FLAG_OFFLINE, realm.Type, realm.Timezone, realm.Id.Realm);
+    if (!Online)
+        return false;
+    realm.Flags = RealmFlags((*Online)[0].GetUInt8());
     return true;
 }
 
@@ -217,57 +216,9 @@ void FreezeDetector::Handler(std::weak_ptr<FreezeDetector> freezeDetectorRef, bo
     }
 }
 
-bool LoadRealmInfo(Trinity::Asio::IoContext& ioContext)
-{
-    QueryResult result = LoginDatabase.PQuery("SELECT id, name, address, localAddress, localSubnetMask, port, icon, flag, timezone, allowedSecurityLevel, population, gamebuild FROM realmlist WHERE id = {}", realm.Id.Realm);
-    if (!result)
-        return false;
-
-    Trinity::Asio::Resolver resolver(ioContext);
-
-    Field* fields = result->Fetch();
-    realm.Name = fields[1].GetString();
-    Optional<boost::asio::ip::tcp::endpoint> externalAddress = resolver.Resolve(boost::asio::ip::tcp::v4(), fields[2].GetString(), "");
-    if (!externalAddress)
-    {
-        TC_LOG_ERROR("server.worldserver", "Could not resolve address {}", fields[2].GetString());
-        return false;
-    }
-
-    realm.ExternalAddress = std::make_unique<boost::asio::ip::address>(externalAddress->address());
-
-    Optional<boost::asio::ip::tcp::endpoint> localAddress = resolver.Resolve(boost::asio::ip::tcp::v4(), fields[3].GetString(), "");
-    if (!localAddress)
-    {
-        TC_LOG_ERROR("server.worldserver", "Could not resolve address {}", fields[3].GetString());
-        return false;
-    }
-
-    realm.LocalAddress = std::make_unique<boost::asio::ip::address>(localAddress->address());
-
-    Optional<boost::asio::ip::tcp::endpoint> localSubmask = resolver.Resolve(boost::asio::ip::tcp::v4(), fields[4].GetString(), "");
-    if (!localSubmask)
-    {
-        TC_LOG_ERROR("server.worldserver", "Could not resolve address {}", fields[4].GetString());
-        return false;
-    }
-
-    realm.LocalSubnetMask = std::make_unique<boost::asio::ip::address>(localSubmask->address());
-
-    realm.Port = fields[5].GetUInt16();
-    realm.Type = fields[6].GetUInt8();
-    realm.Flags = RealmFlags(fields[7].GetUInt8());
-    realm.Timezone = fields[8].GetUInt8();
-    realm.AllowedSecurityLevel = AccountTypes(fields[9].GetUInt8());
-    realm.PopulationLevel = fields[10].GetFloat();
-    realm.Build = fields[11].GetUInt32();
-    return true;
-}
-
 void ClearOnlineAccounts()
 {
-    // Reset online status for all accounts with characters on the current realm
-    LoginDatabase.DirectPExecute("UPDATE account SET online = 0 WHERE online > 0 AND id IN (SELECT acctid FROM realmcharacters WHERE realmid = {})", realm.Id.Realm);
+    LoginDatabase.DirectExecute("UPDATE account SET online = 0 WHERE online <> 0");
 
     // Reset online status for all characters
     CharacterDatabase.DirectExecute("UPDATE characters SET online = 0 WHERE online <> 0");

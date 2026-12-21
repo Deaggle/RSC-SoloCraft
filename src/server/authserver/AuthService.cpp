@@ -21,15 +21,12 @@
 #include "DatabaseEnv.h"
 #include "IoContext.h"
 #include "Log.h"
-#include "RealmList.h"
+#include "Realm.h"
 
 bool RSC::AuthService::Start(Trinity::Asio::IoContext& Context, uint16 Port)
 {
-    // The local realm is published once, after its world listener is ready.
-    _RealmsLoaded = true;
-    sRealmList->Initialize(Context, 0);
-    if (sRealmList->GetRealms().size() != 1 || (sRealmList->GetRealms().begin()->second.Flags & REALM_FLAG_OFFLINE)
-        || !ClientBuild::GetBuildInfo(12340))
+    ClientBuild::LoadBuildInfo();
+    if ((realm.Flags & REALM_FLAG_OFFLINE) || !ClientBuild::GetBuildInfo(realm.Build))
     {
         TC_LOG_ERROR("server.authserver", "Expected one online local realm and client build 12340");
         return false;
@@ -45,6 +42,4 @@ RSC::AuthService::~AuthService()
 {
     if (_Listening)
         sAuthSocketMgr.StopNetwork();
-    if (_RealmsLoaded)
-        sRealmList->Close();
 }

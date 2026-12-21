@@ -32,6 +32,39 @@ if(NOT WIN32 AND NOT SQLite3_LIBRARY MATCHES "\\.a$")
   message(FATAL_ERROR "RSC.Database requires a static SQLite3 archive")
 endif()
 
+# Package the ordered SQLite scripts in RSC.Database, independent of the working directory.
+function(embed_sqlite_updates schema connection)
+  set(folder "${PROJECT_SOURCE_DIR}/sql/updates/${schema}/sqlite")
+  file(GLOB scripts CONFIGURE_DEPENDS "${folder}/*.sql")
+  list(SORT scripts COMPARE NATURAL)
+  list(LENGTH scripts count)
+  set(entries "")
+  set(version 1)
+  foreach(script IN LISTS scripts)
+    get_filename_component(name "${script}" NAME)
+    math(EXPR version "${version} + 1")
+    if(NOT name MATCHES "^0*${version}_[a-z0-9_]+[.]sql$")
+      message(FATAL_ERROR "Expected SQLite migration ${version} for ${schema}, found ${name}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${script}")
+    file(READ "${script}" sql)
+    string(APPEND entries "        {\"${name}\", R\"rsc_sql(${sql})rsc_sql\"},\n")
+  endforeach()
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${schema}_updates.inc"
+    CONTENT [=[
+std::span<SQLiteUpdate const> @connection@DatabaseConnection::GetUpdates() const
+{
+    static constexpr std::array<SQLiteUpdate, @count@> Updates{{
+@entries@    }};
+    return Updates;
+}
+]=] @ONLY)
+endfunction()
+
+embed_sqlite_updates(auth Login)
+embed_sqlite_updates(characters Character)
+embed_sqlite_updates(world World)
+
 add_library(database SHARED ${PRIVATE_SOURCES})
 set_target_properties(database PROPERTIES PREFIX "" OUTPUT_NAME "RSC.Database")
 if(NOT BUILD_SHARED_LIBS)

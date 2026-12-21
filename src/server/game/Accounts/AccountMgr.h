@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _ACCMGR_H
-#define _ACCMGR_H
+#pragma once
 
 #include "RBAC.h"
 
@@ -59,7 +58,6 @@ class TC_GAME_API AccountMgr
         static AccountMgr* instance();
 
         AccountOpResult CreateAccount(std::string username, std::string password, std::string email = "");
-        static AccountOpResult DeleteAccount(uint32 accountId);
         static AccountOpResult ChangeUsername(uint32 accountId, std::string newUsername, std::string newPassword);
         static AccountOpResult ChangePassword(uint32 accountId, std::string newPassword);
         static AccountOpResult ChangeEmail(uint32 accountId, std::string newEmail);
@@ -95,4 +93,3 @@ class TC_GAME_API AccountMgr
 };
 
 #define sAccountMgr AccountMgr::instance()
-#endif

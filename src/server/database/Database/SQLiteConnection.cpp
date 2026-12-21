@@ -66,10 +66,10 @@ bool SQLiteConnection::ReportError(char const* Operation) const
     return false;
 }
 
-uint32 SQLiteConnection::Open()
+uint32 SQLiteConnection::Open(bool ReadOnly)
 {
     // Do not silently create an empty database when the configured path is wrong.
-    if (sqlite3_open_v2(_Path.c_str(), &_Handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_URI, nullptr) != SQLITE_OK)
+    if (sqlite3_open_v2(_Path.c_str(), &_Handle, (ReadOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE) | SQLITE_OPEN_URI, nullptr) != SQLITE_OK)
     {
         ReportError("open");
         return 1;
@@ -80,9 +80,12 @@ uint32 SQLiteConnection::Open()
         return 1;
 
     std::unique_ptr<ResultSet> VersionRow(Query("PRAGMA user_version"));
-    if (!VersionRow || !VersionRow->NextRow() || (*VersionRow)[0].GetUInt32() != 1)
+    if (!VersionRow || !VersionRow->NextRow())
+        return 1;
+    _SchemaVersion = (*VersionRow)[0].GetUInt32();
+    if (!_SchemaVersion || _SchemaVersion > GetUpdates().size() + 1)
     {
-        TC_LOG_ERROR("sql.sql", "Expected SQLite schema version 1 in {}", _Path);
+        TC_LOG_ERROR("sql.sql", "Unsupported SQLite schema version {} in {}", _SchemaVersion, _Path);
         return 1;
     }
 
@@ -91,7 +94,7 @@ uint32 SQLiteConnection::Open()
 
 void SQLiteConnection::PrepareStatement(uint32 Index, char const* Sql, ConnectionFlags Flags)
 {
-    if (!(Flags & (_Queue ? CONNECTION_ASYNC : CONNECTION_SYNCH)))
+    if (!_ValidateAll && !(Flags & (_Queue ? CONNECTION_ASYNC : CONNECTION_SYNCH)))
         return;
 
     if (sqlite3_prepare_v3(_Handle, Sql, -1, SQLITE_PREPARE_PERSISTENT, &m_stmts.at(Index), nullptr) != SQLITE_OK)

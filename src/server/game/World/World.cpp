@@ -36,6 +36,7 @@
 #include "ChatCommand.h"
 #include "ChatPackets.h"
 #include "Config.h"
+#include "Containers.h"
 #include "CreatureAIRegistry.h"
 #include "CreatureGroups.h"
 #include "CreatureTextMgr.h"
@@ -67,7 +68,6 @@
 #include "Player.h"
 #include "PlayerDump.h"
 #include "PoolMgr.h"
-#include "QueryCallback.h"
 #include "QuestPools.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
@@ -858,14 +858,6 @@ void World::LoadConfigSettings(bool reload)
         m_int_configs[CONFIG_CHARACTERS_PER_REALM] = MAX_CHARACTERS_PER_REALM;
     }
 
-    // must be after CONFIG_CHARACTERS_PER_REALM
-    m_int_configs[CONFIG_CHARACTERS_PER_ACCOUNT] = sConfigMgr->GetIntDefault("CharactersPerAccount", 50);
-    if (m_int_configs[CONFIG_CHARACTERS_PER_ACCOUNT] < m_int_configs[CONFIG_CHARACTERS_PER_REALM])
-    {
-        TC_LOG_ERROR("server.loading", "CharactersPerAccount ({}) can't be less than CharactersPerRealm ({}).", m_int_configs[CONFIG_CHARACTERS_PER_ACCOUNT], m_int_configs[CONFIG_CHARACTERS_PER_REALM]);
-        m_int_configs[CONFIG_CHARACTERS_PER_ACCOUNT] = m_int_configs[CONFIG_CHARACTERS_PER_REALM];
-    }
-
     m_int_configs[CONFIG_DEATH_KNIGHTS_PER_REALM] = sConfigMgr->GetIntDefault("DeathKnightsPerRealm", 1);
     if (int32(m_int_configs[CONFIG_DEATH_KNIGHTS_PER_REALM]) < 0 || m_int_configs[CONFIG_DEATH_KNIGHTS_PER_REALM] > 10)
     {
@@ -1648,14 +1640,10 @@ void World::SetInitialWorldSettings()
     if (!sObjectMgr->LoadTrinityStrings())
         throw std::runtime_error("Failed to load Trinity strings");
 
-    ///- Update the realm entry in the database with the realm type from the config file
-    //No SQL injection as values are treated as integers
-
-    // not send custom type REALM_FFA_PVP to realm list
-    uint32 server_type = IsFFAPvPRealm() ? uint32(REALM_TYPE_PVP) : getIntConfig(CONFIG_GAME_TYPE);
-    uint32 realm_zone = getIntConfig(CONFIG_REALM_ZONE);
-
-    LoginDatabase.PExecute("UPDATE realmlist SET icon = {}, timezone = {} WHERE id = '{}'", server_type, realm_zone, realm.Id.Realm);      // One-time query
+    realm.Type = IsFFAPvPRealm() ? uint32(REALM_TYPE_PVP) : getIntConfig(CONFIG_GAME_TYPE);
+    if (realm.Type >= MAX_CLIENT_REALM_TYPE)
+        realm.Type = REALM_TYPE_NORMAL;
+    realm.Timezone = getIntConfig(CONFIG_REALM_ZONE);
 
     ///- Load the DBC files
     TC_LOG_INFO("server.loading", "Initialize data stores...");
@@ -2318,12 +2306,9 @@ void World::LoadAutobroadcasts()
 {
     uint32 oldMSTime = getMSTime();
 
-    m_Autobroadcasts.clear();
-    m_AutobroadcastsWeights.clear();
-
-    uint32 realmId = sConfigMgr->GetIntDefault("RealmID", 0);
+    _AutoBroadcasts.clear();
     LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_AUTOBROADCAST);
-    stmt->setInt32(0, realmId);
+    stmt->setInt32(0, realm.Id.Realm);
     PreparedQueryResult result = LoginDatabase.Query(stmt);
 
     if (!result)
@@ -2332,20 +2317,14 @@ void World::LoadAutobroadcasts()
         return;
     }
 
-    uint32 count = 0;
-
+    // Global and local messages can have the same ID.
     do
     {
         Field* fields = result->Fetch();
-        uint8 id = fields[0].GetUInt8();
-
-        m_Autobroadcasts[id] = fields[2].GetString();
-        m_AutobroadcastsWeights[id] = fields[1].GetUInt8();
-
-        ++count;
+        _AutoBroadcasts.push_back({ fields[0].GetString(), fields[1].GetUInt8() });
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} autobroadcast definitions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded {} autobroadcast definitions in {} ms", _AutoBroadcasts.size(), GetMSTimeDiffToNow(oldMSTime));
 }
 
 /// Update the World !
@@ -2546,12 +2525,6 @@ void World::Update(uint32 diff)
     {
         TC_METRIC_TIMER("world_update_time", TC_METRIC_TAG("type", "Update LFG"));
         sLFGMgr->Update(diff);
-    }
-
-    {
-        TC_METRIC_TIMER("world_update_time", TC_METRIC_TAG("type", "Process query callbacks"));
-        // execute callbacks from sql queries that were queued recently
-        ProcessQueryCallbacks();
     }
 
     ///- Erase corpses once every 20 minutes
@@ -3147,38 +3120,12 @@ void World::ProcessCliCommands()
 
 void World::SendAutoBroadcast()
 {
-    if (m_Autobroadcasts.empty())
+    if (_AutoBroadcasts.empty())
         return;
 
-    uint32 weight = 0;
-    AutobroadcastsWeightMap selectionWeights;
-    std::string msg;
-
-    for (AutobroadcastsWeightMap::const_iterator it = m_AutobroadcastsWeights.begin(); it != m_AutobroadcastsWeights.end(); ++it)
-    {
-        if (it->second)
-        {
-            weight += it->second;
-            selectionWeights[it->first] = it->second;
-        }
-    }
-
-    if (weight)
-    {
-        uint32 selectedWeight = urand(0, weight - 1);
-        weight = 0;
-        for (AutobroadcastsWeightMap::const_iterator it = selectionWeights.begin(); it != selectionWeights.end(); ++it)
-        {
-            weight += it->second;
-            if (selectedWeight < weight)
-            {
-                msg = m_Autobroadcasts[it->first];
-                break;
-            }
-        }
-    }
-    else
-        msg = m_Autobroadcasts[urand(0, m_Autobroadcasts.size())];
+    auto Selected = Trinity::Containers::SelectRandomWeightedContainerElement(_AutoBroadcasts,
+        [](AutoBroadcast const& Message) { return Message.Weight; });
+    std::string const& msg = Selected->Text;
 
     uint32 abcenter = sWorld->getIntConfig(CONFIG_AUTOBROADCAST_CENTER);
 
@@ -3193,33 +3140,6 @@ void World::SendAutoBroadcast()
     }
 
     TC_LOG_DEBUG("misc", "AutoBroadcast: '{}'", msg);
-}
-
-void World::UpdateRealmCharCount(uint32 accountId)
-{
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_COUNT);
-    stmt->setUInt32(0, accountId);
-    _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt).WithPreparedCallback(std::bind(&World::_UpdateRealmCharCount, this, std::placeholders::_1)));
-}
-
-void World::_UpdateRealmCharCount(PreparedQueryResult resultCharCount)
-{
-    if (resultCharCount)
-    {
-        Field* fields = resultCharCount->Fetch();
-        uint32 accountId = fields[0].GetUInt32();
-        uint8 charCount = uint8(fields[1].GetUInt64());
-
-        LoginDatabaseTransaction trans = LoginDatabase.BeginTransaction();
-
-        LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_REP_REALM_CHARACTERS);
-        stmt->setUInt8(0, charCount);
-        stmt->setUInt32(1, accountId);
-        stmt->setUInt32(2, realm.Id.Realm);
-        trans->Append(stmt);
-
-        LoginDatabase.CommitTransaction(trans);
-    }
 }
 
 void World::InitQuestResetTimes()
@@ -3565,11 +3485,6 @@ uint64 World::getWorldState(uint32 index) const
     return it != m_worldstates.end() ? it->second : 0;
 }
 
-void World::ProcessQueryCallbacks()
-{
-    _queryProcessor.ProcessReadyCallbacks();
-}
-
 void World::ReloadRBAC()
 {
     // Passive reload, we mark the data as invalidated and next time a permission is checked it will be reloaded
@@ -3583,8 +3498,6 @@ void World::RemoveOldCorpses()
 {
     m_timers[WUPDATE_CORPSES].SetCurrent(m_timers[WUPDATE_CORPSES].GetInterval());
 }
-
-Realm realm;
 
 CliCommandHolder::CliCommandHolder(void* callbackArg, char const* command, Print zprint, CommandFinished commandFinished)
     : m_callbackArg(callbackArg), m_command(strdup(command)), m_print(zprint), m_commandFinished(commandFinished)

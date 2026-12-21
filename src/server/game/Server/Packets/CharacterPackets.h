@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef CharacterPackets_h__
-#define CharacterPackets_h__
+#pragma once
 
 #include "Packet.h"
 #include "ObjectGuid.h"
@@ -49,9 +48,6 @@ namespace WorldPackets
             uint8 FacialHairStyle = 0;
             uint8 OutfitId        = 0;
             std::string Name;
-
-            /// Server side data
-            uint8 CharCount  = 0;
         };
 
         struct CharacterRenameInfo
@@ -384,5 +380,3 @@ namespace WorldPackets
         };
     }
 }
-
-#endif // CharacterPackets_h__

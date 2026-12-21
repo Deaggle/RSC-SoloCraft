@@ -28,7 +28,6 @@ public:
     bool Start(Trinity::Asio::IoContext& Context, uint16 Port);
 
 private:
-    bool _RealmsLoaded = false;
     bool _Listening = false;
 };
 

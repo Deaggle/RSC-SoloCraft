@@ -19,11 +19,9 @@
 /// @{
 /// \file
 
-#ifndef __WORLD_H
-#define __WORLD_H
+#pragma once
 
 #include "Common.h"
-#include "AsyncCallbackProcessor.h"
 #include "DatabaseEnvFwd.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
@@ -34,12 +32,12 @@
 #include <list>
 #include <map>
 #include <unordered_map>
+#include <vector>
 
 class Player;
 class WorldPacket;
 class WorldSession;
 class WorldSocket;
-struct Realm;
 
 // ServerMessages.dbc
 enum ServerMessageType
@@ -228,7 +226,6 @@ enum WorldIntConfigs : uint32
     CONFIG_CHARACTER_CREATING_DISABLED,
     CONFIG_CHARACTER_CREATING_DISABLED_RACEMASK,
     CONFIG_CHARACTER_CREATING_DISABLED_CLASSMASK,
-    CONFIG_CHARACTERS_PER_ACCOUNT,
     CONFIG_CHARACTERS_PER_REALM,
     CONFIG_DEATH_KNIGHTS_PER_REALM,
     CONFIG_CHARACTER_CREATING_MIN_LEVEL_FOR_DEATH_KNIGHT,
@@ -751,8 +748,6 @@ class TC_GAME_API World
 
         void ForceGameEventUpdate();
 
-        void UpdateRealmCharCount(uint32 accid);
-
         LocaleConstant GetAvailableDbcLocale(LocaleConstant locale) const { if (m_availableDbcLocaleMask & (1 << locale)) return locale; else return m_defaultDbcLocale; }
 
         // used World DB version
@@ -777,9 +772,6 @@ class TC_GAME_API World
 
     protected:
         void _UpdateGameTime();
-
-        // callback for UpdateRealmCharacters
-        void _UpdateRealmCharCount(PreparedQueryResult resultCharCount);
 
         void InitQuestResetTimes();
         void CheckQuestResetTimes();
@@ -867,18 +859,16 @@ class TC_GAME_API World
         // used versions
         std::string m_DBVersion;
 
-        typedef std::map<uint8, std::string> AutobroadcastsMap;
-        AutobroadcastsMap m_Autobroadcasts;
-
-        typedef std::map<uint8, uint8> AutobroadcastsWeightMap;
-        AutobroadcastsWeightMap m_AutobroadcastsWeights;
-
-        void ProcessQueryCallbacks();
+        struct AutoBroadcast
+        {
+            std::string Text;
+            uint8 Weight;
+        };
+        std::vector<AutoBroadcast> _AutoBroadcasts;
 
         void SendGuidWarning();
         void DoGuidWarningRestart();
         void DoGuidAlertRestart();
-        QueryCallbackProcessor _queryProcessor;
 
         std::string _guidWarningMsg;
         std::string _alertRestartReason;
@@ -893,10 +883,5 @@ class TC_GAME_API World
     friend class debug_commandscript;
 };
 
-TC_GAME_API extern Realm realm;
-uint32 GetVirtualRealmAddress();
-
 #define sWorld World::instance()
-
-#endif
 /// @}

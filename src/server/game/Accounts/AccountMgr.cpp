@@ -20,14 +20,11 @@
 #include "DatabaseEnv.h"
 #include "CryptoHash.h"
 #include "Log.h"
-#include "ObjectAccessor.h"
-#include "Player.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
 #include "SRP6.h"
 #include "Util.h"
 #include "World.h"
-#include "WorldSession.h"
 
 AccountMgr::AccountMgr() { }
 
@@ -66,91 +63,8 @@ AccountOpResult AccountMgr::CreateAccount(std::string username, std::string pass
     stmt->setString(3, email);
     stmt->setString(4, email);
 
-    LoginDatabase.DirectExecute(stmt); // Enforce saving, otherwise AddGroup can fail
-
-    stmt = LoginDatabase.GetPreparedStatement(LOGIN_INS_REALM_CHARACTERS_INIT);
-    LoginDatabase.Execute(stmt);
-
-    return AccountOpResult::AOR_OK;                                          // everything's fine
-}
-
-AccountOpResult AccountMgr::DeleteAccount(uint32 accountId)
-{
-    // Check if accounts exists
-    LoginDatabasePreparedStatement* loginStmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_ACCOUNT_BY_ID);
-    loginStmt->setUInt32(0, accountId);
-    PreparedQueryResult result = LoginDatabase.Query(loginStmt);
-
-    if (!result)
-        return AccountOpResult::AOR_NAME_NOT_EXIST;
-
-    // Obtain accounts characters
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARS_BY_ACCOUNT_ID);
-
-    stmt->setUInt32(0, accountId);
-
-    result = CharacterDatabase.Query(stmt);
-
-    if (result)
-    {
-        do
-        {
-            ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>((*result)[0].GetUInt32());
-
-            // Kick if player is online
-            if (Player* p = ObjectAccessor::FindConnectedPlayer(guid))
-            {
-                WorldSession* s = p->GetSession();
-                s->KickPlayer("AccountMgr::DeleteAccount Deleting the account"); // mark session to remove at next session list update
-                s->LogoutPlayer(false); // logout player without waiting next session list update
-            }
-
-            Player::DeleteFromDB(guid, accountId, false);       // no need to update realm characters
-        } while (result->NextRow());
-    }
-
-    // table realm specific but common for all characters of account for realm
-    stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_TUTORIALS);
-    stmt->setUInt32(0, accountId);
-    CharacterDatabase.Execute(stmt);
-
-    stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ACCOUNT_DATA);
-    stmt->setUInt32(0, accountId);
-    CharacterDatabase.Execute(stmt);
-
-    stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHARACTER_BAN);
-    stmt->setUInt32(0, accountId);
-    CharacterDatabase.Execute(stmt);
-
-    stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ACCOUNT_INSTANCE_LOCK_TIMES);
-    stmt->setUInt32(0, accountId);
-    CharacterDatabase.Execute(stmt);
-
-    LoginDatabaseTransaction trans = LoginDatabase.BeginTransaction();
-
-    loginStmt = LoginDatabase.GetPreparedStatement(LOGIN_DEL_ACCOUNT);
-    loginStmt->setUInt32(0, accountId);
-    trans->Append(loginStmt);
-
-    loginStmt = LoginDatabase.GetPreparedStatement(LOGIN_DEL_ACCOUNT_ACCESS);
-    loginStmt->setUInt32(0, accountId);
-    trans->Append(loginStmt);
-
-    loginStmt = LoginDatabase.GetPreparedStatement(LOGIN_DEL_REALM_CHARACTERS);
-    loginStmt->setUInt32(0, accountId);
-    trans->Append(loginStmt);
-
-    loginStmt = LoginDatabase.GetPreparedStatement(LOGIN_DEL_ACCOUNT_BANNED);
-    loginStmt->setUInt32(0, accountId);
-    trans->Append(loginStmt);
-
-    loginStmt = LoginDatabase.GetPreparedStatement(LOGIN_DEL_ACCOUNT_MUTED);
-    loginStmt->setUInt32(0, accountId);
-    trans->Append(loginStmt);
-
-    LoginDatabase.CommitTransaction(trans);
-
-    return AccountOpResult::AOR_OK;
+    LoginDatabase.DirectExecute(stmt);
+    return GetId(username) ? AccountOpResult::AOR_OK : AccountOpResult::AOR_DB_INTERNAL_ERROR;
 }
 
 AccountOpResult AccountMgr::ChangeUsername(uint32 accountId, std::string newUsername, std::string newPassword)

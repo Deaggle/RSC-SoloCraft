@@ -110,5 +110,6 @@ public:
 
     using SQLiteConnection::SQLiteConnection;
 
+    std::span<SQLiteUpdate const> GetUpdates() const override;
     void DoPrepareStatements() override;
 };

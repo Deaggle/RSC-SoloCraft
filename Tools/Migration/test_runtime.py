@@ -1,17 +1,19 @@
 """Integration checks with private copies of a populated RSC installation."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
+import hashlib
 import os
 from pathlib import Path
 import socket
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 
-from import_sqlite import ROOT
+from import_sqlite import ROOT, read_schema
 
 BIN = Path(os.environ.get("RSC_BIN", ROOT / "build-sqlite/bin/Release/bin")).resolve()
 RUNTIME = BIN / ("RSC.Runtime.exe" if os.name == "nt" else "RSC.Runtime")
@@ -60,13 +62,29 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn(reason, result.stderr)
 
     def test_ambiguous_accounts_are_not_reassigned(self):
-        with closing(sqlite3.connect(self.data / "auth.db")) as db:
+        path = self.data / "auth.db"
+        path.unlink()
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(read_schema("auth"))
             db.executemany("INSERT INTO account(username, salt, verifier) VALUES (?,zeroblob(32),zeroblob(32))",
                            [("RSC_TEST_ONE",), ("RSC_TEST_TWO",)])
             db.commit()
             accounts = db.execute("SELECT id, username FROM account ORDER BY id").fetchall()
-            self.assert_rejected(b"World initialization failed")
+            self.assert_rejected(b"002_single_profile.sql")
             self.assertEqual(db.execute("SELECT id, username FROM account ORDER BY id").fetchall(), accounts)
+
+    def add_deleted_character(self, foreign=False):
+        with closing(sqlite3.connect(self.data / "auth.db")) as db:
+            owner = db.execute("SELECT id FROM account").fetchone()[0]
+        with closing(sqlite3.connect(self.data / "characters.db")) as db:
+            db.execute("INSERT INTO characters(guid,account,taximask,deleteInfos_Account,deleteInfos_Name,deleteDate) "
+                       "SELECT COALESCE(MAX(guid),0)+1,0,'',?,'Deleted',? FROM characters",
+                       (owner + int(foreign), int(time.time())))
+            db.commit()
+
+    def test_reject_deleted_character_from_another_account(self):
+        self.add_deleted_character(foreign=True)
+        self.assert_rejected(b"World initialization failed")
 
     def test_auth_failure_releases_world(self):
         with listener() as occupied:
@@ -81,7 +99,8 @@ class RuntimeTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data / "auth.db")) as db:
             self.assertEqual(db.execute("SELECT flag & 2 FROM realmlist").fetchall(), [(2,)])
 
-    def test_client_exit_and_duplicate_runtime(self):
+    @contextmanager
+    def running(self):
         client = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(180)"])
         try:
             with self.log.open("wb") as output:
@@ -93,10 +112,7 @@ class RuntimeTests(unittest.TestCase):
                     if runtime.poll() is not None or time.monotonic() > deadline:
                         self.fail(self.log.read_bytes()[-1500:])
                     time.sleep(0.2)
-                for port in (self.auth, self.world):
-                    with socket.create_connection(("127.0.0.1", port), timeout=2):
-                        pass
-                self.assert_rejected(b"already using this save")
+                yield
                 client.kill()
                 client.wait()
                 self.assertEqual(runtime.wait(timeout=45), 0, self.log.read_bytes()[-1500:])
@@ -109,6 +125,70 @@ class RuntimeTests(unittest.TestCase):
                 client.kill()
                 client.wait()
         self.assert_stopped()
+
+    def test_client_exit_and_duplicate_runtime(self):
+        with self.running():
+            for port in (self.auth, self.world):
+                with socket.create_connection(("127.0.0.1", port), timeout=2):
+                    pass
+            self.assert_rejected(b"already using this save")
+            migration = subprocess.run(self.command() + ["--migrate-databases"], cwd=self.root,
+                                       env=self.env, capture_output=True, timeout=10)
+            self.assertIn(b"already using this save", migration.stderr)
+            with closing(sqlite3.connect(self.data / "auth.db")) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
+                self.assertEqual(db.execute("SELECT port,flag & 2 FROM realmlist").fetchall(), [(self.world, 0)])
+
+    def test_create_default_profile(self):
+        with closing(sqlite3.connect(self.data / "auth.db")) as db:
+            db.execute("PRAGMA foreign_keys = ON")
+            db.execute("DELETE FROM account")
+            db.execute("DELETE FROM realmlist")
+            db.execute("DELETE FROM realmcharacters")
+            db.commit()
+        path = self.data / "characters.db"
+        path.unlink()
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(read_schema("characters"))
+        with self.running(), closing(sqlite3.connect(self.data / "auth.db")) as db:
+            self.assertEqual(db.execute("SELECT username FROM account").fetchall(), [("DEV",)])
+            self.assertEqual(db.execute("SELECT name FROM realmlist").fetchall(), [("RSC-SoloCraft",)])
+
+    def test_reconnect_returns_one_realm_and_live_character_count(self):
+        # Use a synthetic session on a private copy and deliberately stale legacy counts.
+        session = os.urandom(40)
+        login = b"SOLOTEST"
+        with closing(sqlite3.connect(self.data / "auth.db")) as db:
+            db.execute("UPDATE account SET username=?, session_key_auth=?", (login.decode(), session))
+            db.execute("UPDATE realmlist SET name='Solo', flag=2")
+            db.execute("UPDATE realmcharacters SET numchars=99")
+            db.commit()
+        self.add_deleted_character()
+        with closing(sqlite3.connect(self.data / "characters.db")) as db:
+            count = db.execute("SELECT COUNT(*) FROM characters WHERE deleteDate IS NULL").fetchone()[0]
+
+        with self.running(), socket.create_connection(("127.0.0.1", self.auth), timeout=5) as sock, \
+                sock.makefile("rb") as stream:
+            body = struct.pack("<4sBBBH4s4s4sI4sB", b"WoW", 3, 3, 5, 12340, b"68x", b"niW",
+                               b"SUne", 0, socket.inet_aton("127.0.0.1"), len(login)) + login
+            sock.sendall(struct.pack("<BBH", 2, 0, len(body)) + body)
+            self.assertEqual(stream.read(2), b"\x02\x00")
+            challenge = stream.read(32)
+            nonce = os.urandom(16)
+            proof = hashlib.sha1(login + nonce + challenge[:16] + session).digest()
+            version = hashlib.sha1(nonce + bytes(20)).digest()
+            sock.sendall(b"\x03" + nonce + proof + version + b"\x00")
+            self.assertEqual(stream.read(4), b"\x03\x00\x00\x00")
+            sock.sendall(b"\x10" + bytes(4))
+            opcode, size = struct.unpack("<BH", stream.read(3))
+            self.assertEqual(opcode, 0x10)
+            packet = stream.read(size)
+            self.assertEqual(struct.unpack_from("<IH", packet), (0, 1))
+            self.assertEqual(packet[8] & 2, 0)
+            name, address, details = packet[9:].split(b"\0", 2)
+            self.assertEqual(name, b"Solo")
+            self.assertEqual(address, f"127.0.0.1:{self.world}".encode())
+            self.assertEqual(struct.unpack("<fBBBH", details), (0.0, count, 1, 1, 0x10))
 
 
 if __name__ == "__main__":

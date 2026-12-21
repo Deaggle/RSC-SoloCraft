@@ -963,8 +963,6 @@ DumpReturn PlayerDumpReader::LoadDump(std::istream& input, uint32 account, std::
     if (incHighest)
         sObjectMgr->GetGenerator<HighGuid::Player>().Generate();
 
-    sWorld->UpdateRealmCharCount(account);
-
     return DUMP_SUCCESS;
 }
 
