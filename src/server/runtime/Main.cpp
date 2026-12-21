@@ -87,10 +87,12 @@ int Run(int Argc, char** Argv)
         ("version,v", "show build information")
         ("config,c", Options::value(&Config)->default_value("RSC.Runtime.conf"), "runtime configuration")
         ("check-databases,u", "validate all SQLite databases and exit")
+        ("migrate-databases", "apply SQLite updates, validate databases and exit")
         ("client-pid", Options::value(&ClientPid), "stop when this client process exits");
 
     Options::variables_map Values;
-    Options::store(Options::parse_command_line(Argc, Argv, Arguments), Values);
+    Options::store(Options::parse_command_line(Argc, Argv, Arguments,
+        Options::command_line_style::default_style & ~Options::command_line_style::allow_guessing), Values);
     Options::notify(Values);
     if (Values.count("help"))
     {
@@ -123,6 +125,20 @@ int Run(int Argc, char** Argv)
     sConfigMgr->OverrideWithEnvVariablesIfAny();
 
     bool CheckOnly = Values.count("check-databases") != 0;
+    bool MigrateOnly = Values.count("migrate-databases") != 0;
+    if (CheckOnly && MigrateOnly)
+        throw std::runtime_error("--check-databases and --migrate-databases cannot be combined");
+    auto Startup = DatabaseLoader::Mode::Run;
+    if (CheckOnly)
+        Startup = DatabaseLoader::Mode::Check;
+    else if (MigrateOnly)
+        Startup = DatabaseLoader::Mode::Migrate;
+
+    int AuthPort = sConfigMgr->GetIntDefault("RealmServerPort", 3724);
+    int WorldPort = sConfigMgr->GetIntDefault("WorldServerPort", 8085);
+    if (AuthPort <= 0 || WorldPort <= 0 || AuthPort > 65535 || WorldPort > 65535 || AuthPort == WorldPort)
+        throw std::runtime_error("Expected two distinct local ports in the range 1-65535");
+
     std::optional<boost::interprocess::file_lock> Lock;
     if (!CheckOnly)
     {
@@ -142,25 +158,21 @@ int Run(int Argc, char** Argv)
     OpenSSLCrypto::threadsSetup(boost::dll::program_location().remove_filename());
     boost::scope::scope_exit CleanupCrypto([] { OpenSSLCrypto::threadsCleanup(); });
 
-    DatabaseLoader Loader("server.worldserver");
+    DatabaseLoader Loader;
     Loader.AddDatabase(LoginDatabase, "Login")
           .AddDatabase(CharacterDatabase, "Character")
           .AddDatabase(WorldDatabase, "World");
-    if (!Loader.Load())
+    if (!Loader.Load(Startup))
         return 1;
+    if (Startup != DatabaseLoader::Mode::Run)
+        return 0;
+
     boost::scope::scope_exit CloseDatabases([]
     {
         CharacterDatabase.Close();
         WorldDatabase.Close();
         LoginDatabase.Close();
     });
-    if (CheckOnly)
-        return 0;
-
-    int AuthPort = sConfigMgr->GetIntDefault("RealmServerPort", 3724);
-    int WorldPort = sConfigMgr->GetIntDefault("WorldServerPort", 8085);
-    if (AuthPort <= 0 || WorldPort <= 0 || AuthPort > 65535 || WorldPort > 65535 || AuthPort == WorldPort)
-        throw std::runtime_error("Expected two distinct local ports in the range 1-65535");
 
     // Authentication owns the TOTP configuration, now shared by both services.
     Trinity::Impl::CurrentServerProcessHolder::_type = SERVER_PROCESS_AUTHSERVER;

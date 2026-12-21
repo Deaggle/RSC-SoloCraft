@@ -28,12 +28,11 @@
 #include "IPLocation.h"
 #include "IpBanCheckConnectionInitializer.h"
 #include "Log.h"
-#include "RealmList.h"
+#include "Realm.h"
 #include "SecretMgr.h"
 #include "TOTP.h"
 #include "Util.h"
 #include <boost/endian/arithmetic.hpp>
-#include <boost/lexical_cast.hpp>
 
 using boost::endian::little_uint16_t;
 using boost::endian::little_uint32_t;
@@ -722,106 +721,51 @@ bool AuthSession::HandleRealmList()
 {
     TC_LOG_DEBUG("server.authserver", "Entering _HandleRealmList");
 
-    LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_REALM_CHARACTER_COUNTS);
-    stmt->setUInt32(0, _accountInfo.Id);
-
-    QueueQuery(LoginDatabase.AsyncQuery(stmt).WithPreparedCallback(std::bind(&AuthSession::RealmListCallback, this, std::placeholders::_1)));
+    auto* Statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_SUM_CHARS);
+    Statement->setUInt32(0, _accountInfo.Id);
+    QueueQuery(CharacterDatabase.AsyncQuery(Statement).WithPreparedCallback(std::bind(&AuthSession::RealmListCallback, this, std::placeholders::_1)));
     _status = STATUS_WAITING_FOR_REALM_LIST;
     return true;
 }
 
 void AuthSession::RealmListCallback(PreparedQueryResult result)
 {
-    std::map<uint32, uint8> characterCounts;
-    if (result)
+    if (!result)
     {
-        do
-        {
-            Field* fields = result->Fetch();
-            characterCounts[fields[0].GetUInt32()] = fields[1].GetUInt8();
-        } while (result->NextRow());
+        CloseSocket();
+        return;
     }
 
-    // Circle through realms in the RealmList and construct the return packet (including # of user characters in each realm)
-    ByteBuffer pkt;
+    bool Modern = _expversion & POST_BC_EXP_FLAG;
+    uint32 Flags = realm.Flags;
+    if (_build != realm.Build)
+        Flags |= REALM_FLAG_OFFLINE | REALM_FLAG_SPECIFYBUILD;
 
-    size_t RealmListSize = 0;
-    for (RealmList::RealmMap::value_type const& i : sRealmList->GetRealms())
-    {
-        Realm const& realm = i.second;
-        // don't work with realms which not compatible with the client
-        bool okBuild = ((_expversion & POST_BC_EXP_FLAG) && realm.Build == _build) || ((_expversion & PRE_BC_EXP_FLAG) && !AuthHelper::IsPreBCAcceptedClientBuild(realm.Build));
+    auto const* Build = ClientBuild::GetBuildInfo(realm.Build);
+    std::string Name = realm.Name;
+    if (!Modern && (Flags & REALM_FLAG_SPECIFYBUILD))
+        Trinity::StringFormatTo(std::back_inserter(Name), " ({}.{}.{})", Build->MajorVersion, Build->MinorVersion, Build->BugfixVersion);
 
-        // No SQL injection. id of realm is controlled by the database.
-        uint32 flag = realm.Flags;
-        ClientBuild::Info const* buildInfo = ClientBuild::GetBuildInfo(realm.Build);
-        if (!okBuild)
-        {
-            if (!buildInfo)
-                continue;
-
-            flag |= REALM_FLAG_OFFLINE | REALM_FLAG_SPECIFYBUILD;   // tell the client what build the realm is for
-        }
-
-        if (!buildInfo)
-            flag &= ~REALM_FLAG_SPECIFYBUILD;
-
-        std::string name = realm.Name;
-        if (_expversion & PRE_BC_EXP_FLAG && flag & REALM_FLAG_SPECIFYBUILD)
-            Trinity::StringFormatTo(std::back_inserter(name), " ({}.{}.{})", buildInfo->MajorVersion, buildInfo->MinorVersion, buildInfo->BugfixVersion);
-
-        uint8 lock = (realm.AllowedSecurityLevel > _accountInfo.SecurityLevel) ? 1 : 0;
-
-        pkt << uint8(realm.Type);                           // realm type
-        if (_expversion & POST_BC_EXP_FLAG)                 // only 2.x and 3.x clients
-            pkt << uint8(lock);                             // if 1, then realm locked
-        pkt << uint8(flag);                                 // RealmFlags
-        pkt << name;
-        pkt << boost::lexical_cast<std::string>(realm.GetAddressForClient(GetRemoteIpAddress()));
-        pkt << float(realm.PopulationLevel);
-        pkt << uint8(characterCounts[realm.Id.Realm]);
-        pkt << uint8(realm.Timezone);                       // realm category
-        if (_expversion & POST_BC_EXP_FLAG)                 // 2.x and 3.x clients
-            pkt << uint8(realm.Id.Realm);
-        else
-            pkt << uint8(0x0);                              // 1.12.1 and 1.12.2 clients
-
-        if (_expversion & POST_BC_EXP_FLAG && flag & REALM_FLAG_SPECIFYBUILD)
-        {
-            pkt << uint8(buildInfo->MajorVersion);
-            pkt << uint8(buildInfo->MinorVersion);
-            pkt << uint8(buildInfo->BugfixVersion);
-            pkt << uint16(buildInfo->Build);
-        }
-
-        ++RealmListSize;
-    }
-
-    if (_expversion & POST_BC_EXP_FLAG)                     // 2.x and 3.x clients
-    {
-        pkt << uint8(0x10);
-        pkt << uint8(0x00);
-    }
-    else                                                    // 1.12.1 and 1.12.2 clients
-    {
-        pkt << uint8(0x00);
-        pkt << uint8(0x02);
-    }
-
-    // make a ByteBuffer which stores the RealmList's size
-    ByteBuffer RealmListSizeBuffer;
-    RealmListSizeBuffer << uint32(0);
-    if (_expversion & POST_BC_EXP_FLAG)                     // only 2.x and 3.x clients
-        RealmListSizeBuffer << uint16(RealmListSize);
+    ByteBuffer Packet;
+    Packet << uint32(0);
+    if (Modern)
+        Packet << uint16(1);
     else
-        RealmListSizeBuffer << uint32(RealmListSize);
+        Packet << uint32(1);
 
-    ByteBuffer hdr;
-    hdr << uint8(REALM_LIST);
-    hdr << uint16(pkt.size() + RealmListSizeBuffer.size());
-    hdr.append(RealmListSizeBuffer);                        // append RealmList's size buffer
-    hdr.append(pkt);                                        // append realms in the realmlist
-    SendPacket(hdr);
+    Packet << realm.Type;
+    if (Modern)
+        Packet << uint8(realm.AllowedSecurityLevel > _accountInfo.SecurityLevel);
+    Packet << uint8(Flags) << Name << Trinity::StringFormat("127.0.0.1:{}", realm.Port);
+    Packet << 0.0f << (*result)[0].GetUInt8() << realm.Timezone << uint8(Modern ? realm.Id.Realm : 0);
+    if (Modern && (Flags & REALM_FLAG_SPECIFYBUILD))
+        Packet << uint8(Build->MajorVersion) << uint8(Build->MinorVersion) << uint8(Build->BugfixVersion) << uint16(Build->Build);
+    Packet << uint8(Modern ? 0x10 : 0) << uint8(Modern ? 0 : 2);
+
+    ByteBuffer Response;
+    Response << uint8(REALM_LIST) << uint16(Packet.size());
+    Response.append(Packet);
+    SendPacket(Response);
 
     _status = STATUS_AUTHED;
 }

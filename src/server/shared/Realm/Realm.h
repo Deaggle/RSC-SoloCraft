@@ -15,13 +15,11 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef Realm_h__
-#define Realm_h__
+#pragma once
 
 #include "Common.h"
-#include "AsioHacksFwd.h"
 #include <compare>
-#include <memory>
+#include <string>
 
 enum RealmFlags
 {
@@ -66,18 +64,12 @@ struct TC_SHARED_API Realm
 {
     RealmHandle Id;
     uint32 Build;
-    std::unique_ptr<boost::asio::ip::address> ExternalAddress;
-    std::unique_ptr<boost::asio::ip::address> LocalAddress;
-    std::unique_ptr<boost::asio::ip::address> LocalSubnetMask;
     uint16 Port;
     std::string Name;
     uint8 Type;
     RealmFlags Flags;
     uint8 Timezone;
     AccountTypes AllowedSecurityLevel;
-    float PopulationLevel;
-
-    boost::asio::ip::tcp_endpoint GetAddressForClient(boost::asio::ip::address const& clientAddr) const;
 };
 
-#endif // Realm_h__
+TC_SHARED_API extern Realm realm;

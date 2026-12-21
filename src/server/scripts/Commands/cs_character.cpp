@@ -65,7 +65,6 @@ public:
             { "customize",     HandleCharacterCustomizeCommand,      rbac::RBAC_PERM_COMMAND_CHARACTER_CUSTOMIZE,       Console::Yes },
             { "changefaction", HandleCharacterChangeFactionCommand,  rbac::RBAC_PERM_COMMAND_CHARACTER_CHANGEFACTION,   Console::Yes },
             { "changerace",    HandleCharacterChangeRaceCommand,     rbac::RBAC_PERM_COMMAND_CHARACTER_CHANGERACE,      Console::Yes },
-            { "changeaccount", HandleCharacterChangeAccountCommand,  rbac::RBAC_PERM_COMMAND_CHARACTER_CHANGEACCOUNT,   Console::Yes },
             { "deleted",       characterDeletedCommandTable },
             { "erase",         HandleCharacterEraseCommand,          rbac::RBAC_PERM_COMMAND_CHARACTER_ERASE,           Console::Yes },
             { "level",         HandleCharacterLevelCommand,          rbac::RBAC_PERM_COMMAND_CHARACTER_LEVEL,           Console::Yes },
@@ -481,62 +480,6 @@ public:
         return true;
     }
 
-    static bool HandleCharacterChangeAccountCommand(ChatHandler* handler, Optional<PlayerIdentifier> player, AccountIdentifier newAccount)
-    {
-        if (!player)
-            player = PlayerIdentifier::FromTarget(handler);
-        if (!player)
-            return false;
-
-        CharacterCacheEntry const* characterInfo = sCharacterCache->GetCharacterCacheByGuid(player->GetGUID());
-        if (!characterInfo)
-        {
-            handler->SendSysMessage(LANG_PLAYER_NOT_FOUND);
-            handler->SetSentErrorMessage(true);
-            return false;
-        }
-
-        uint32 oldAccountId = characterInfo->AccountId;
-        // nothing to do :)
-        if (newAccount.GetID() == oldAccountId)
-            return true;
-
-        if (uint32 charCount = AccountMgr::GetCharactersCount(newAccount.GetID()))
-        {
-            if (charCount >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
-            {
-                handler->PSendSysMessage(LANG_ACCOUNT_CHARACTER_LIST_FULL, newAccount.GetName().c_str(), newAccount.GetID());
-                handler->SetSentErrorMessage(true);
-                return false;
-            }
-        }
-
-        if (Player* onlinePlayer = player->GetConnectedPlayer())
-            onlinePlayer->GetSession()->KickPlayer("HandleCharacterChangeAccountCommand GM Command transferring character to another account");
-
-        CharacterDatabasePreparedStatement* charStmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_ACCOUNT_BY_GUID);
-        charStmt->setUInt32(0, newAccount.GetID());
-        charStmt->setUInt32(1, player->GetGUID().GetCounter());
-        CharacterDatabase.DirectExecute(charStmt);
-
-        sWorld->UpdateRealmCharCount(oldAccountId);
-        sWorld->UpdateRealmCharCount(newAccount.GetID());
-
-        sCharacterCache->UpdateCharacterAccountId(*player, newAccount.GetID());
-
-        handler->PSendSysMessage(LANG_CHANGEACCOUNT_SUCCESS, player->GetName().c_str(), newAccount.GetName().c_str());
-
-        std::string logString = Trinity::StringFormat("changed ownership of player {} ({}) from account {} to account {}", player->GetName(), player->GetGUID().ToString(), oldAccountId, newAccount.GetID());
-        if (WorldSession* session = handler->GetSession())
-        {
-            if (Player* player = session->GetPlayer())
-                sLog->OutCommand(session->GetAccountId(), "GM {} (Account: {}) {}", player->GetName(), session->GetAccountId(), logString);
-        }
-        else
-            sLog->OutCommand(0, "{} {}", handler->GetTrinityString(LANG_CONSOLE), logString);
-        return true;
-    }
-
     static bool HandleCharacterReputationCommand(ChatHandler* handler, Optional<PlayerIdentifier> player)
     {
         if (!player)
@@ -704,7 +647,7 @@ public:
 
         // Call the appropriate function to delete them (current account for deleted characters is 0)
         for (DeletedInfoList::const_iterator itr = foundList.begin(); itr != foundList.end(); ++itr)
-            Player::DeleteFromDB(itr->guid, 0, false, true);
+            Player::DeleteFromDB(itr->guid, true);
 
         return true;
     }
@@ -748,7 +691,7 @@ public:
         std::string accountName;
         AccountMgr::GetName(accountId, accountName);
 
-        Player::DeleteFromDB(player, accountId, true, true);
+        Player::DeleteFromDB(player, true);
         handler->PSendSysMessage(LANG_CHARACTER_DELETED, player.GetName().c_str(), player.GetGUID().ToString().c_str(), accountName.c_str(), accountId);
 
         return true;

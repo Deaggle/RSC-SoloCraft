@@ -18,21 +18,19 @@
 #include "DatabaseLoader.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
-#include "Log.h"
+#include <stdexcept>
 
 template<class T>
 DatabaseLoader& DatabaseLoader::AddDatabase(DatabaseWorkerPool<T>& Pool, std::string const& Name)
 {
-    _Open.emplace_back([this, &Pool, Name]
-    {
-        auto Path = sConfigMgr->GetStringDefault(Name + "DatabaseInfo", "");
-        int Readers = sConfigMgr->GetIntDefault(Name + "Database.SynchThreads", 1);
-        if (Path.empty() || Readers < 1 || Readers > 32)
-        {
-            TC_LOG_ERROR(_Logger, "Invalid SQLite configuration for {}.", Name);
-            return false;
-        }
+    auto Path = sConfigMgr->GetStringDefault(Name + "DatabaseInfo", "");
+    int Readers = sConfigMgr->GetIntDefault(Name + "Database.SynchThreads", 1);
+    if (Path.empty() || Readers < 1 || Readers > 32)
+        throw std::runtime_error("Invalid SQLite configuration for " + Name);
 
+    _Schemas.push_back(std::make_unique<T>(SQLiteConnectionInfo(Path)));
+    _Open.emplace_back([this, &Pool, Path, Readers]
+    {
         // One FIFO worker serializes asynchronous writes to each SQLite file.
         Pool.SetConnectionInfo(Path, 1, uint8(Readers));
         if (Pool.Open() || !Pool.PrepareStatements())
@@ -46,8 +44,21 @@ DatabaseLoader& DatabaseLoader::AddDatabase(DatabaseWorkerPool<T>& Pool, std::st
     return *this;
 }
 
-bool DatabaseLoader::Load()
+bool DatabaseLoader::Load(Mode Startup)
 {
+    // Keep pending transactions open until every schema passes validation.
+    // Destroying a connection rolls back any uncommitted changes.
+    for (auto& Schema : _Schemas)
+        if (!Schema->PrepareSchema(Startup == Mode::Check))
+            return false;
+    for (auto& Schema : _Schemas)
+        if (!Schema->CommitSchema())
+            return false;
+    _Schemas.clear();
+
+    if (Startup != Mode::Run)
+        return true;
+
     for (auto& Open : _Open)
         if (!Open())
         {

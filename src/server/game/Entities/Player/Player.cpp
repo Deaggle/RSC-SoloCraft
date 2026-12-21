@@ -3907,16 +3907,10 @@ bool Player::HasActiveSpell(uint32 spell) const
  * @see Player::DeleteOldCharacters
  *
  * @param playerguid       the low-GUID from the player which should be deleted
- * @param accountId        the account id from the player
- * @param updateRealmChars when this flag is set, the amount of characters on that realm will be updated in the realmlist
  * @param deleteFinally    if this flag is set, the config option will be ignored and the character will be permanently removed from the database
  */
-void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRealmChars, bool deleteFinally)
+void Player::DeleteFromDB(ObjectGuid playerguid, bool deleteFinally)
 {
-    // Avoid realm-update for non-existing account
-    if (accountId == 0)
-        updateRealmChars = false;
-
     // Convert guid to low GUID for CharacterNameData, but also other methods on success
     ObjectGuid::LowType guid = playerguid.GetCounter();
     uint32 charDeleteMethod = sWorld->getIntConfig(CONFIG_CHARDELETE_METHOD);
@@ -4267,9 +4261,6 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
 
     CharacterDatabase.CommitTransaction(trans);
 
-    if (updateRealmChars)
-        sWorld->UpdateRealmCharCount(accountId);
-
     sCharacterCache->DeleteCharacterCacheEntry(playerguid, name);
 }
 
@@ -4308,7 +4299,7 @@ void Player::DeleteOldCharacters(uint32 keepDays)
          do
          {
             Field* fields = result->Fetch();
-            Player::DeleteFromDB(ObjectGuid::Create<HighGuid::Player>(fields[0].GetUInt32()), fields[1].GetUInt32(), true, true);
+            Player::DeleteFromDB(ObjectGuid::Create<HighGuid::Player>(fields[0].GetUInt32()), true);
          }
          while (result->NextRow());
     }

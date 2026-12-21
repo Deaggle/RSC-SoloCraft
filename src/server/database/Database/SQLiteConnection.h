@@ -3,6 +3,7 @@
 #include "Define.h"
 #include "DatabaseEnvFwd.h"
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,12 @@ enum ConnectionFlags
     CONNECTION_ASYNC = 1,
     CONNECTION_SYNCH = 2,
     CONNECTION_BOTH = CONNECTION_ASYNC | CONNECTION_SYNCH
+};
+
+struct SQLiteUpdate
+{
+    char const* Name;
+    char const* Sql;
 };
 
 struct SQLiteConnectionInfo
@@ -35,7 +42,9 @@ public:
     virtual ~SQLiteConnection();
 
     static char const* Version();
-    uint32 Open();
+    uint32 Open(bool ReadOnly = false);
+    bool PrepareSchema(bool CheckOnly);
+    bool CommitSchema();
     bool PrepareStatements();
     bool Execute(char const* Sql);
     bool Execute(PreparedStatementBase* Statement);
@@ -44,6 +53,7 @@ public:
     bool ExecuteTransaction(std::shared_ptr<TransactionBase> const& Transaction);
 
 protected:
+    virtual std::span<SQLiteUpdate const> GetUpdates() const = 0;
     virtual void DoPrepareStatements() = 0;
     void PrepareStatement(uint32 Index, char const* Sql, ConnectionFlags Flags);
     std::vector<sqlite3_stmt*> m_stmts;
@@ -60,5 +70,7 @@ private:
     ProducerConsumerQueue<SQLOperation*>* _Queue = nullptr;
     std::unique_ptr<DatabaseWorker> _Worker;
     std::mutex _Mutex;
+    uint32 _SchemaVersion = 0;
+    bool _ValidateAll = false;
     bool _PrepareError = false;
 };

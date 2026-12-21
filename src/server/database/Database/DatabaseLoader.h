@@ -17,8 +17,9 @@
 
 #pragma once
 
-#include "Define.h"
+#include "SQLiteConnection.h"
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,14 +28,14 @@ template<class T> class DatabaseWorkerPool;
 class TC_DATABASE_API DatabaseLoader
 {
 public:
-    explicit DatabaseLoader(std::string const& Logger) : _Logger(Logger) { }
+    enum class Mode { Run, Check, Migrate };
 
     template<class T>
     DatabaseLoader& AddDatabase(DatabaseWorkerPool<T>& Pool, std::string const& Name);
-    bool Load();
+    bool Load(Mode Startup);
 
 private:
-    std::string _Logger;
+    std::vector<std::unique_ptr<SQLiteConnection>> _Schemas;
     std::vector<std::function<bool()>> _Open;
     std::vector<std::function<void()>> _Close;
 };

@@ -138,11 +138,9 @@ enum CharacterDatabaseStatements : uint32
     CHAR_DEL_GIFT,
     CHAR_SEL_CHARACTER_GIFT_BY_ITEM,
     CHAR_SEL_ACCOUNT_BY_NAME,
-    CHAR_UPD_ACCOUNT_BY_GUID,
     CHAR_DEL_ACCOUNT_INSTANCE_LOCK_TIMES,
     CHAR_INS_ACCOUNT_INSTANCE_LOCK_TIMES,
     CHAR_SEL_MATCH_MAKER_RATING,
-    CHAR_SEL_CHARACTER_COUNT,
     CHAR_UPD_NAME_BY_GUID,
 
     CHAR_INS_GUILD,
@@ -201,7 +199,6 @@ enum CharacterDatabaseStatements : uint32
 
     CHAR_SEL_ACCOUNT_DATA,
     CHAR_REP_ACCOUNT_DATA,
-    CHAR_DEL_ACCOUNT_DATA,
     CHAR_SEL_PLAYER_ACCOUNT_DATA,
     CHAR_REP_PLAYER_ACCOUNT_DATA,
     CHAR_DEL_PLAYER_ACCOUNT_DATA,
@@ -516,5 +513,6 @@ public:
 
     using SQLiteConnection::SQLiteConnection;
 
+    std::span<SQLiteUpdate const> GetUpdates() const override;
     void DoPrepareStatements() override;
 };

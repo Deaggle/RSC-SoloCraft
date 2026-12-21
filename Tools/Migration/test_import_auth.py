@@ -1,4 +1,4 @@
-"""Regression tests for the offline authentication importer."""
+"""Regression tests for the offline SQLite importer."""
 
 from contextlib import closing
 from pathlib import Path
@@ -14,11 +14,15 @@ class ImportAuthTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.destination = Path(folder.name) / "référence locale.db"
-        self.source = sqlite3.connect(":memory:")
-        self.addCleanup(self.source.close)
-        self.source.executescript(read_schema("auth"))
+        self.make_source("auth")
         self.source.execute("INSERT INTO account(id,username,salt,verifier,email) VALUES(7,'DEV',?,?,?)",
                             (bytes(range(32)), bytes(32), "é\t\nNULL"))
+
+    def make_source(self, schema):
+        self.schema = schema
+        self.source = sqlite3.connect(":memory:")
+        self.addCleanup(self.source.close)
+        self.source.executescript(read_schema(schema))
         self.columns = self.source.execute(
             "SELECT m.name, c.name FROM sqlite_schema m JOIN pragma_table_info(m.name) c "
             "WHERE m.type='table' AND m.name <> 'sqlite_sequence' ORDER BY m.name, c.cid"
@@ -30,8 +34,10 @@ class ImportAuthTests(unittest.TestCase):
         if "information_schema.columns" in sql:
             return [list(row) for row in self.columns]
         if "auto_increment" in sql:
-            return [["account", "25"]]
-        table = sql.split("FROM auth.")[1]
+            if self.schema == "characters":
+                return [["gm_subsurvey", "12"]]
+            return [["account", "25"], ["autobroadcast", "10"]]
+        table = sql.split(f"FROM {self.schema}.")[1]
         rows = self.source.execute(f"SELECT * FROM {table}")
         return [[self.encode(value) for value in row] for row in rows]
 
@@ -54,6 +60,23 @@ class ImportAuthTests(unittest.TestCase):
                 db.execute("INSERT INTO account(username,salt,verifier) VALUES('dev',zeroblob(32),zeroblob(32))")
             result = db.execute("INSERT INTO account(username,salt,verifier) VALUES('other',zeroblob(32),zeroblob(32))")
             self.assertEqual(result.lastrowid, 25)
+
+    def test_broadcasts_keep_global_and_local_rows_with_same_id(self):
+        rows = [(-1, 9, 0, "Bienvenue"), (1, 9, 1, "Été")]
+        self.source.executemany("INSERT INTO autobroadcast VALUES (?,?,?,?)", rows)
+        migrate(self.destination, self.read)
+        with closing(sqlite3.connect(self.destination)) as db:
+            self.assertEqual(db.execute("SELECT * FROM autobroadcast ORDER BY realmid").fetchall(), rows)
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_sequence WHERE name='autobroadcast'").fetchone())
+
+    def test_survey_questions_keep_composite_keys(self):
+        self.make_source("characters")
+        rows = [(11, 1, 2, "Un"), (11, 2, 1, "Deux")]
+        self.source.executemany("INSERT INTO gm_subsurvey VALUES (?,?,?,?)", rows)
+        migrate(self.destination, self.read, self.schema)
+        with closing(sqlite3.connect(self.destination)) as db:
+            self.assertEqual(db.execute("SELECT * FROM gm_subsurvey ORDER BY questionId").fetchall(), rows)
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_sequence WHERE name='gm_subsurvey'").fetchone())
 
     def test_existing_destination_is_untouched(self):
         self.destination.write_bytes(b"existing save")
