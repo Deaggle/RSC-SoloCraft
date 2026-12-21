@@ -27,11 +27,6 @@ if(SERVERS OR TOOLS)
   add_subdirectory(short_alloc)
 endif()
 
-if(SERVERS)
-  add_subdirectory(readline)
-  add_subdirectory(gsoap)
-endif()
-
 if(SERVERS AND BUILD_EFSW)
   add_subdirectory(efsw)
 endif()

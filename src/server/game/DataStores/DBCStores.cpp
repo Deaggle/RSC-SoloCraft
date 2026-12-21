@@ -16,6 +16,7 @@
  */
 
 #include "DBCStores.h"
+#include <stdexcept>
 #include "DBCFileLoader.h"
 #include "DBCfmt.h"
 #include "Containers.h"
@@ -637,8 +638,8 @@ void LoadDBCStores(const std::string& dataPath)
     // error checks
     if (bad_dbc_files.size() >= DBCFileCount)
     {
-        TC_LOG_ERROR("misc", "Incorrect DataDir value in worldserver.conf or ALL required *.dbc files ({}) not found by path: {}dbc", DBCFileCount, dataPath);
-        exit(1);
+        TC_LOG_ERROR("misc", "Incorrect DataDir value in the runtime configuration or ALL required *.dbc files ({}) not found by path: {}dbc", DBCFileCount, dataPath);
+        throw std::runtime_error("Required DBC files not found");
     }
     else if (!bad_dbc_files.empty())
     {
@@ -647,7 +648,7 @@ void LoadDBCStores(const std::string& dataPath)
             str += *i + "\n";
 
         TC_LOG_ERROR("misc", "Some required *.dbc files ({} from {}) not found or not compatible:\n{}", (uint32)bad_dbc_files.size(), DBCFileCount, str);
-        exit(1);
+        throw std::runtime_error("Missing or incompatible DBC files");
     }
 
     // Check loaded DBC files proper version
@@ -660,7 +661,7 @@ void LoadDBCStores(const std::string& dataPath)
         !sSpellStore.LookupEntry(80864)            )        // last added spell in 3.3.5a
     {
         TC_LOG_ERROR("misc", "You have _outdated_ DBC files. Please extract correct versions from current using client.");
-        exit(1);
+        throw std::runtime_error("Outdated DBC files");
     }
 
     TC_LOG_INFO("server.loading", ">> Initialized {} data stores in {} ms", DBCFileCount, GetMSTimeDiffToNow(oldMSTime));

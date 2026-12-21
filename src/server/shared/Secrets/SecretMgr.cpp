@@ -25,6 +25,7 @@
 #include "Log.h"
 #include "SharedDefines.h"
 #include <functional>
+#include <stdexcept>
 #include <unordered_map>
 
 #define SECRET_FLAG_FOR(key, val, server) server ## _ ## key = (val ## ull << (16*SERVER_PROCESS_ ## server))
@@ -68,7 +69,7 @@ static Optional<BigNumber> GetHexFromConfig(char const* configKey, int bits)
     if (!secret.SetHexStr(str.c_str()))
     {
         TC_LOG_FATAL("server.loading", "Invalid value for '{}' - specify a hexadecimal integer of up to {} bits with no prefix.", configKey, bits);
-        ABORT();
+        throw std::runtime_error("Invalid secret configuration");
     }
 
     BigNumber threshold(2);
@@ -92,7 +93,7 @@ void SecretMgr::Initialize()
         std::unique_lock<std::mutex> lock(_secrets[i].lock);
         AttemptLoad(Secrets(i), LOG_LEVEL_FATAL, lock);
         if (!_secrets[i].IsAvailable())
-            ABORT(); // load failed
+            throw std::runtime_error("Failed to load the configured secret");
     }
 }
 

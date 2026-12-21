@@ -101,22 +101,18 @@
 #  define TC_DATABASE_API TC_API_IMPORT
 #endif
 
-#ifndef TRINITY_API_USE_DYNAMIC_LINKING
-#  define TC_SHARED_API
-#  define TC_GAME_API
-#else
-#ifdef TRINITY_API_EXPORT_SHARED
+#if defined(TRINITY_API_EXPORT_SHARED) || defined(TRINITY_API_EXPORT_DATABASE)
 #  define TC_SHARED_API TC_API_EXPORT
 #else
 #  define TC_SHARED_API TC_API_IMPORT
 #endif
 
-#ifdef TRINITY_API_EXPORT_GAME
+#if !defined(TRINITY_API_USE_DYNAMIC_LINKING)
+#  define TC_GAME_API
+#elif defined(TRINITY_API_EXPORT_GAME)
 #  define TC_GAME_API TC_API_EXPORT
 #else
 #  define TC_GAME_API TC_API_IMPORT
-#endif
-
 #endif
 
 #define UI64FMTD "%" PRIu64

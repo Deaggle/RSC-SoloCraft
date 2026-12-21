@@ -1,7 +1,7 @@
 ###############################################
-# TrinityCore World Server configuration file #
+# RSC.Runtime configuration file #
 ###############################################
-[worldserver]
+[RSC.Runtime]
 
 ###################################################################################################
 # SECTION INDEX
@@ -27,7 +27,6 @@
 #    BATTLEFIELD CONFIG
 #    ARENA CONFIG
 #    NETWORK CONFIG
-#    CONSOLE AND REMOTE ACCESS
 #    CHARACTER DELETE OPTIONS
 #    CUSTOM SERVER OPTIONS
 #    AUCTION HOUSE BOT SETTINGS
@@ -103,24 +102,13 @@ CharacterDatabase.SynchThreads = 2
 WorldServerPort = 8085
 
 #
-#    BindIP
-#        Description: Bind world server to IP/hostname.
-#        Default:     "127.0.0.1" - (Local game only)
-
-BindIP = "127.0.0.1"
-
-#
-#    ThreadPool
-#        Description: Number of threads to be used for the global thread pool
-#                     The thread pool is currently used for:
-#                      - Signal handling
-#                      - Remote access
-#                      - Database keep-alive ping
-#                      - Core freeze check
-#                      - World socket networking
-#        Default:     2
-
-ThreadPool = 2
+#    Both listeners are restricted to 127.0.0.1.
+RealmServerPort = 3724
+StrictVersionCheck = 0
+WrongPass.MaxCount = 0
+WrongPass.BanTime = 600
+WrongPass.BanType = 0
+WrongPass.Logging = 0
 
 #
 #    CMakeCommand
@@ -459,14 +447,6 @@ Auction.SearchDelay = 300
 
 ###################################################################################################
 # SERVER LOGGING
-#
-#    PidFile
-#        Description: World daemon PID file.
-#        Example:     "./world.pid" - (Enabled)
-#        Default:     ""            - (Disabled)
-
-PidFile = ""
-
 #
 #    PacketLogFile
 #        Description: Binary packet logging file for the world server.
@@ -2900,70 +2880,6 @@ Network.TcpNodelay = 1
 ###################################################################################################
 
 ###################################################################################################
-# CONSOLE AND REMOTE ACCESS
-#
-#    Console.Enable
-#        Description: Enable console.
-#        Default:     0 - (Disabled)
-#                     1 - (Enabled)
-
-Console.Enable = 0
-
-#
-#    Ra.Enable
-#        Description: Enable remote console (telnet).
-#        Default:     0 - (Disabled)
-#                     1 - (Enabled)
-
-Ra.Enable = 0
-
-#
-#    Ra.IP
-#        Description: Bind remote access to IP/hostname.
-#        Default:     "0.0.0.0" - (Bind to all IPs on the system)
-
-Ra.IP = "0.0.0.0"
-
-#
-#    Ra.Port
-#        Description: TCP port to reach the remote console.
-#        Default:     3443
-
-Ra.Port = 3443
-
-#
-#    Ra.MinLevel
-#        Description: Required security level to use the remote console.
-#        Default:     3
-
-Ra.MinLevel = 3
-
-#
-#    SOAP.Enable
-#        Description: Enable soap service.
-#        Default:     0 - (Disabled)
-#                     1 - (Enabled)
-
-SOAP.Enabled = 0
-
-#
-#    SOAP.IP
-#        Description: Bind SOAP service to IP/hostname.
-#        Default:     "127.0.0.1" - (Bind to localhost)
-
-SOAP.IP = "127.0.0.1"
-
-#
-#    SOAP.Port
-#        Description: TCP port to reach the SOAP service.
-#        Default:     7878
-
-SOAP.Port = 7878
-
-#
-###################################################################################################
-
-###################################################################################################
 # CHARACTER DELETE OPTIONS
 #
 #    CharDelete.Method
@@ -3919,14 +3835,6 @@ Logger.mmaps=3,Server
 #Logger.sql.dev=3,Console Server
 #Logger.sql.driver=3,Console Server
 #Logger.warden=3,Console Server
-
-#
-#    Log.Async.Enable
-#        Description: Enables asynchronous message logging.
-#        Default:     0 - (Disabled)
-#                     1 - (Enabled)
-
-Log.Async.Enable = 0
 
 #
 #    Allow.IP.Based.Action.Logging

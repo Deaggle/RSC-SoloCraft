@@ -8,42 +8,11 @@
 # WITHOUT ANY WARRANTY, to the extent permitted by law; without even the
 # implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
-########### authserver ###############
-
 CollectSourceFiles(
   ${CMAKE_CURRENT_SOURCE_DIR}
   PRIVATE_SOURCES
   # Exclude
   ${CMAKE_CURRENT_SOURCE_DIR}/PrecompiledHeaders)
-
-if(WIN32)
-  if(MSVC)
-    list(APPEND PRIVATE_SOURCES authserver.rc)
-  endif()
-endif()
-
-if(USE_COREPCH)
-  set(PRIVATE_PCH_HEADER PrecompiledHeaders/authPCH.h)
-endif()
-
-GroupSources(${CMAKE_CURRENT_SOURCE_DIR})
-
-add_executable(authserver
-  ${PRIVATE_SOURCES}
-)
-
-if(NOT WIN32)
-  target_compile_definitions(authserver PRIVATE
-    _TRINITY_REALM_CONFIG="${CONF_DIR}/authserver.conf"
-    _TRINITY_REALM_CONFIG_DIR="${CONF_DIR}/authserver.conf.d"
-  )
-endif()
-
-target_link_libraries(authserver
-  PRIVATE
-    trinity-core-interface
-  PUBLIC
-    shared)
 
 CollectIncludeDirectories(
   ${CMAKE_CURRENT_SOURCE_DIR}
@@ -51,38 +20,16 @@ CollectIncludeDirectories(
   # Exclude
   ${CMAKE_CURRENT_SOURCE_DIR}/PrecompiledHeaders)
 
-target_include_directories(authserver
-  PUBLIC
-    ${PUBLIC_INCLUDES}
-  PRIVATE
-    ${CMAKE_CURRENT_BINARY_DIR})
+add_library(authserver SHARED ${PRIVATE_SOURCES})
+target_link_libraries(authserver PRIVATE trinity-core-interface shared)
+target_include_directories(authserver PRIVATE ${PUBLIC_INCLUDES} ${CMAKE_CURRENT_BINARY_DIR})
+set_target_properties(authserver PROPERTIES
+  PREFIX ""
+  OUTPUT_NAME "RSC.Auth"
+  DEFINE_SYMBOL RSC_AUTH_EXPORTS
+  COMPILE_WARNING_AS_ERROR ${WITH_WARNINGS_AS_ERRORS}
+  FOLDER "server")
 
-set_target_properties(authserver
-  PROPERTIES
-    COMPILE_WARNING_AS_ERROR ${WITH_WARNINGS_AS_ERRORS}
-    FOLDER "server")
-
-if(UNIX)
-  install(TARGETS authserver DESTINATION bin)
-  if(COPY_CONF)
-    add_custom_command(TARGET authserver
-      POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/authserver.conf.dist ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/../etc/authserver.conf.dist
-    )
-    install(FILES  authserver.conf.dist DESTINATION ${CONF_DIR})
-  endif()
-elseif(WIN32)
-  install(TARGETS authserver DESTINATION "${CMAKE_INSTALL_PREFIX}")
-  if(COPY_CONF)
-    add_custom_command(TARGET authserver
-      POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/authserver.conf.dist ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/authserver.conf.dist
-    )
-    install(FILES authserver.conf.dist DESTINATION "${CMAKE_INSTALL_PREFIX}")
-  endif()
-endif()
-
-# Generate precompiled header
 if(USE_COREPCH)
-  add_cxx_pch(authserver ${PRIVATE_PCH_HEADER})
+  add_cxx_pch(authserver PrecompiledHeaders/authPCH.h)
 endif()

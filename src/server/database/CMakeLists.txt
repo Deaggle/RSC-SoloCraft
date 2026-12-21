@@ -69,12 +69,6 @@ set_target_properties(database
     DEFINE_SYMBOL TRINITY_API_EXPORT_DATABASE
     FOLDER "server")
 
-if(UNIX)
-  install(TARGETS database LIBRARY DESTINATION lib)
-elseif(WIN32)
-  install(TARGETS database RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}")
-endif()
-
 # Generate precompiled header
 if(USE_COREPCH)
   add_cxx_pch(database ${PRIVATE_PCH_HEADER})

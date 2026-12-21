@@ -51,7 +51,8 @@ void RealmList::Initialize(Trinity::Asio::IoContext& ioContext, uint32 updateInt
 
 void RealmList::Close()
 {
-    _updateTimer->cancel();
+    _updateTimer.reset();
+    _resolver.reset();
 }
 
 void RealmList::UpdateRealm(RealmHandle const& id, uint32 build, std::string const& name,
@@ -156,7 +157,7 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
             catch (std::exception& ex)
             {
                 TC_LOG_ERROR("server.authserver", "Realmlist::UpdateRealms has thrown an exception: {}", ex.what());
-                ABORT();
+                throw;
             }
         }
         while (result->NextRow());

@@ -10,12 +10,8 @@ message("")
 # output information about installation-directories and locations
 
 message("* Install core to        : ${CMAKE_INSTALL_PREFIX}")
-if(COPY_CONF)
-  if(UNIX)
-    message("* Install configs to     : ${CONF_DIR}")
-  else()
-    message("* Install configs to     : ${CMAKE_INSTALL_PREFIX}")
-  endif()
+if(SERVERS AND COPY_CONF)
+  message("* Runtime configuration  : Next to RSC.Runtime")
 endif()
 
 message("")
@@ -23,9 +19,9 @@ message("")
 # Show infomation about the options selected during configuration
 
 if(SERVERS)
-  message("* Build world/auth       : Yes (default)")
+  message("* Build RSC.Runtime      : Yes (default)")
 else()
-  message("* Build world/authserver : No")
+  message("* Build RSC.Runtime      : No")
 endif()
 
 if(SCRIPTS AND (NOT SCRIPTS STREQUAL "none"))

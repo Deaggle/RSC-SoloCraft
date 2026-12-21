@@ -89,6 +89,7 @@
 #include "WorldSession.h"
 
 #include <boost/asio/ip/address.hpp>
+#include <stdexcept>
 
 TC_GAME_API std::atomic<bool> World::m_stopEvent(false);
 TC_GAME_API uint8 World::m_ExitCode = SHUTDOWN_EXIT_CODE;
@@ -1632,8 +1633,7 @@ void World::SetInitialWorldSettings()
             !MapManager::ExistMapAndVMap(530, 10349.6f, -6357.29f) ||
             !MapManager::ExistMapAndVMap(530, -3961.64f, -13931.2f))))
     {
-        TC_LOG_FATAL("server.loading", "Unable to load critical files - server shutting down !!!");
-        exit(1);
+        throw std::runtime_error("Missing or incompatible starting zone maps or vmaps");
     }
 
     ///- Initialize pool manager
@@ -1646,7 +1646,7 @@ void World::SetInitialWorldSettings()
 
     TC_LOG_INFO("server.loading", "Loading Trinity strings...");
     if (!sObjectMgr->LoadTrinityStrings())
-        exit(1);                                            // Error message displayed in function already
+        throw std::runtime_error("Failed to load Trinity strings");
 
     ///- Update the realm entry in the database with the realm type from the config file
     //No SQL injection as values are treated as integers
@@ -2300,8 +2300,7 @@ void World::DetectDBCLang()
 
     if (m_availableDbcLocaleMask == 0)
     {
-        TC_LOG_ERROR("server.loading", "Unable to determine your DBC Locale! (corrupt DBC?)");
-        exit(1);
+        throw std::runtime_error("Unable to determine the DBC locale");
     }
 
     if (default_locale != m_lang_confid && m_lang_confid < TOTAL_LOCALES &&

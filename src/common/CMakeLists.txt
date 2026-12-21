@@ -37,6 +37,7 @@ GroupSources(${CMAKE_CURRENT_SOURCE_DIR})
 
 if(SERVERS AND NOT BUILD_SHARED_LIBS)
   add_library(common OBJECT ${PRIVATE_SOURCES})
+  target_compile_definitions(common PRIVATE TRINITY_API_EXPORT_COMMON)
   set_target_properties(common PROPERTIES POSITION_INDEPENDENT_CODE ON)
 else()
   add_library(common ${PRIVATE_SOURCES})
