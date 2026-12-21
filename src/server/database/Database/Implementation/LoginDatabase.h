@@ -15,10 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _LOGINDATABASE_H
-#define _LOGINDATABASE_H
+#pragma once
 
-#include "MySQLConnection.h"
+#include "SQLiteConnection.h"
 
 enum LoginDatabaseStatements : uint32
 {
@@ -120,18 +119,12 @@ enum LoginDatabaseStatements : uint32
     MAX_LOGINDATABASE_STATEMENTS
 };
 
-class TC_DATABASE_API LoginDatabaseConnection : public MySQLConnection
+class TC_DATABASE_API LoginDatabaseConnection : public SQLiteConnection
 {
 public:
     typedef LoginDatabaseStatements Statements;
 
-    //- Constructors for sync and async connections
-    LoginDatabaseConnection(MySQLConnectionInfo& connInfo);
-    LoginDatabaseConnection(ProducerConsumerQueue<SQLOperation*>* q, MySQLConnectionInfo& connInfo);
-    ~LoginDatabaseConnection();
+    using SQLiteConnection::SQLiteConnection;
 
-    //- Loads database type specific prepared statements
     void DoPrepareStatements() override;
 };
-
-#endif

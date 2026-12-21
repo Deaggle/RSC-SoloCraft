@@ -17,7 +17,7 @@
 
 #include "AdhocStatement.h"
 #include "Errors.h"
-#include "MySQLConnection.h"
+#include "SQLiteConnection.h"
 #include "QueryResult.h"
 #include <cstdlib>
 #include <cstring>

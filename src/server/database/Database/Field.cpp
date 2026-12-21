@@ -17,160 +17,50 @@
 
 #include "Field.h"
 #include "Errors.h"
-#include "FieldValueConverter.h"
+#include "StringConvert.h"
 #include <cstring>
+#include <sqlite3.h>
 
-Field::Field() : _value(nullptr), _length(0), _meta(nullptr)
+Field::Field(sqlite3_stmt* Statement, int Column)
 {
-}
+    int Type = sqlite3_column_type(Statement, Column);
+    if (Type == SQLITE_NULL)
+        return;
 
-Field::~Field() = default;
-
-uint8 Field::GetUInt8() const
-{
-    if (!_value)
-        return 0;
-
-    return _meta->Converter->GetUInt8(_value, _length, _meta);
-}
-
-int8 Field::GetInt8() const
-{
-    if (!_value)
-        return 0;
-
-    return _meta->Converter->GetInt8(_value, _length, _meta);
-}
-
-uint16 Field::GetUInt16() const
-{
-    if (!_value)
-        return 0;
-
-    return _meta->Converter->GetUInt16(_value, _length, _meta);
-}
-
-int16 Field::GetInt16() const
-{
-    if (!_value)
-        return 0;
-
-    return _meta->Converter->GetInt16(_value, _length, _meta);
-}
-
-uint32 Field::GetUInt32() const
-{
-    if (!_value)
-        return 0;
-
-    return _meta->Converter->GetUInt32(_value, _length, _meta);
-}
-
-int32 Field::GetInt32() const
-{
-    if (!_value)
-        return 0;
-
-    return _meta->Converter->GetInt32(_value, _length, _meta);
-}
-
-uint64 Field::GetUInt64() const
-{
-    if (!_value)
-        return 0;
-
-    return _meta->Converter->GetUInt64(_value, _length, _meta);
+    // SQLite owns its column buffer only until the next step or reset.
+    void const* Data = Type == SQLITE_BLOB ? sqlite3_column_blob(Statement, Column)
+                                         : sqlite3_column_text(Statement, Column);
+    _Value.emplace(Data ? static_cast<char const*>(Data) : "", sqlite3_column_bytes(Statement, Column));
 }
 
 int64 Field::GetInt64() const
 {
-    if (!_value)
-        return 0;
-
-    return _meta->Converter->GetInt64(_value, _length, _meta);
+    return _Value ? Trinity::StringTo<int64>(*_Value).value_or(0) : 0;
 }
 
-float Field::GetFloat() const
+uint64 Field::GetUInt64() const
 {
-    if (!_value)
-        return 0.0f;
-
-    return _meta->Converter->GetFloat(_value, _length, _meta);
+    if (!_Value)
+        return 0;
+    if (_Value->starts_with('-'))
+        return static_cast<uint64>(GetInt64());
+    return Trinity::StringTo<uint64>(*_Value).value_or(0);
 }
 
 double Field::GetDouble() const
 {
-    if (!_value)
-        return 0.0;
-
-    return _meta->Converter->GetDouble(_value, _length, _meta);
-}
-
-SystemTimePoint Field::GetDate() const
-{
-    if (!_value)
-        return SystemTimePoint::min();
-
-    return _meta->Converter->GetDate(_value, _length, _meta);
-}
-
-char const* Field::GetCString() const
-{
-    if (!_value)
-        return nullptr;
-
-    return _meta->Converter->GetCString(_value, _length, _meta);
-}
-
-std::string Field::GetString() const
-{
-    if (!_value)
-        return "";
-
-    char const* string = GetCString();
-    if (!string)
-        return "";
-
-    return std::string(string, _length);
-}
-
-std::string_view Field::GetStringView() const
-{
-    if (!_value)
-        return {};
-
-    char const* const string = GetCString();
-    if (!string)
-        return {};
-
-    return { string, _length };
+    return _Value ? Trinity::StringTo<double>(*_Value).value_or(0) : 0;
 }
 
 std::vector<uint8> Field::GetBinary() const
 {
-    std::vector<uint8> result;
-    if (!_value || !_length)
-        return result;
-
-    result.resize(_length);
-    memcpy(result.data(), _value, _length);
-    return result;
+    if (!_Value)
+        return {};
+    return { _Value->begin(), _Value->end() };
 }
 
-void Field::GetBinarySizeChecked(uint8* buf, size_t length) const
+void Field::GetBinarySizeChecked(uint8* Buffer, size_t Size) const
 {
-    ASSERT(_value && (_length == length), "Expected %zu-byte binary blob, got %sdata (%u bytes) instead", length, _value ? "" : "no ", _length);
-    memcpy(buf, _value, length);
-}
-
-void Field::SetValue(char const* newValue, uint32 length)
-{
-    // This value stores raw bytes that have to be explicitly cast later
-    _value = newValue;
-    _length = length;
-}
-
-void Field::SetMetadata(QueryResultFieldMetadata const* meta)
-{
-    _meta = meta;
+    ASSERT(_Value && _Value->size() == Size, "Expected %zu-byte binary blob", Size);
+    std::memcpy(Buffer, _Value->data(), Size);
 }

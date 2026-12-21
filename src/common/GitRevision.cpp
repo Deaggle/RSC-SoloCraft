@@ -67,11 +67,6 @@ char const* GitRevision::GetSourceDirectory()
     return TRINITY_BUILD_CMAKE_SOURCE_DIRECTORY;
 }
 
-char const* GitRevision::GetMySQLExecutable()
-{
-    return DATABASE_MYSQL_EXECUTABLE;
-}
-
 char const* GitRevision::GetFullDatabase()
 {
     return DATABASE_FULL_DATABASE;

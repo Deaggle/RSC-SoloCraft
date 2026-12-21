@@ -260,7 +260,7 @@ void PlayerDump::InitializeTables()
         TableStruct t;
         t.TableName = dumpTable.Name;
 
-        QueryResult result = CharacterDatabase.PQuery("DESC {}", dumpTable.Name);
+        QueryResult result = CharacterDatabase.PQuery("SELECT name FROM pragma_table_info('{}') ORDER BY cid", dumpTable.Name);
         // prepared statement is correct (checked at startup) so table must exist
         ASSERT(result);
 

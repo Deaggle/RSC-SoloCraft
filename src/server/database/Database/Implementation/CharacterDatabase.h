@@ -15,10 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _CHARACTERDATABASE_H
-#define _CHARACTERDATABASE_H
+#pragma once
 
-#include "MySQLConnection.h"
+#include "SQLiteConnection.h"
 
 enum CharacterDatabaseStatements : uint32
 {
@@ -510,18 +509,12 @@ enum CharacterDatabaseStatements : uint32
     MAX_CHARACTERDATABASE_STATEMENTS
 };
 
-class TC_DATABASE_API CharacterDatabaseConnection : public MySQLConnection
+class TC_DATABASE_API CharacterDatabaseConnection : public SQLiteConnection
 {
 public:
     typedef CharacterDatabaseStatements Statements;
 
-    //- Constructors for sync and async connections
-    CharacterDatabaseConnection(MySQLConnectionInfo& connInfo);
-    CharacterDatabaseConnection(ProducerConsumerQueue<SQLOperation*>* q, MySQLConnectionInfo& connInfo);
-    ~CharacterDatabaseConnection();
+    using SQLiteConnection::SQLiteConnection;
 
-    //- Loads database type specific prepared statements
     void DoPrepareStatements() override;
 };
-
-#endif

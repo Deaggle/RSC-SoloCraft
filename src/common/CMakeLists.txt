@@ -35,9 +35,12 @@ endif(USE_COREPCH)
 
 GroupSources(${CMAKE_CURRENT_SOURCE_DIR})
 
-add_library(common
-  ${PRIVATE_SOURCES}
-)
+if(SERVERS AND NOT BUILD_SHARED_LIBS)
+  add_library(common OBJECT ${PRIVATE_SOURCES})
+  set_target_properties(common PROPERTIES POSITION_INDEPENDENT_CODE ON)
+else()
+  add_library(common ${PRIVATE_SOURCES})
+endif()
 
 CollectIncludeDirectories(
   ${CMAKE_CURRENT_SOURCE_DIR}

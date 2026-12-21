@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _DATABASEWORKERPOOL_H
-#define _DATABASEWORKERPOOL_H
+#pragma once
 
 #include "Define.h"
 #include "DatabaseEnvFwd.h"
@@ -29,7 +28,7 @@ template <typename T>
 class ProducerConsumerQueue;
 
 class SQLOperation;
-struct MySQLConnectionInfo;
+struct SQLiteConnectionInfo;
 
 template <class T>
 class DatabaseWorkerPool
@@ -57,7 +56,7 @@ class DatabaseWorkerPool
         //! Prepares all prepared statements
         bool PrepareStatements();
 
-        inline MySQLConnectionInfo const* GetConnectionInfo() const
+        inline SQLiteConnectionInfo const* GetConnectionInfo() const
         {
             return _connectionInfo.get();
         }
@@ -197,14 +196,11 @@ class DatabaseWorkerPool
 
         //! Automanaged (internally) pointer to a prepared statement object for usage in upper level code.
         //! Pointer is deleted in this->DirectExecute(PreparedStatement*), this->Query(PreparedStatement*) or PreparedStatementTask::~PreparedStatementTask.
-        //! This object is not tied to the prepared statement on the MySQL context yet until execution.
+        //! This object is not tied to the prepared statement on the database connection yet until execution.
         PreparedStatement<T>* GetPreparedStatement(PreparedStatementIndex index);
 
         //! Apply escape string'ing for current collation. (utf8)
         void EscapeString(std::string& str);
-
-        //! Keeps all our MySQL connections alive, prevent the server from disconnecting us.
-        void KeepAlive();
 
         void WarnAboutSyncQueries([[maybe_unused]] bool warn)
         {
@@ -218,12 +214,10 @@ class DatabaseWorkerPool
     private:
         uint32 OpenConnections(InternalIndex type, uint8 numConnections);
 
-        unsigned long EscapeString(char* to, char const* from, unsigned long length);
-
         void Enqueue(SQLOperation* op);
 
         //! Gets a free connection in the synchronous connection pool.
-        //! Caller MUST call t->Unlock() after touching the MySQL context to prevent deadlocks.
+        //! Caller MUST call t->Unlock() after touching the database connection to prevent deadlocks.
         T* GetFreeConnection();
 
         char const* GetDatabaseName() const;
@@ -231,12 +225,10 @@ class DatabaseWorkerPool
         //! Queue shared by async worker threads.
         std::unique_ptr<ProducerConsumerQueue<SQLOperation*>> _queue;
         std::array<std::vector<std::unique_ptr<T>>, IDX_SIZE> _connections;
-        std::unique_ptr<MySQLConnectionInfo> _connectionInfo;
+        std::unique_ptr<SQLiteConnectionInfo> _connectionInfo;
         std::vector<uint8> _preparedStatementSize;
         uint8 _async_threads, _synch_threads;
 #ifdef TRINITY_DEBUG
         static inline thread_local bool _warnSyncQueries = false;
 #endif
 };
-
-#endif

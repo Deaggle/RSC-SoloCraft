@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef BUILT_IN_CONFIG_H
-#define BUILT_IN_CONFIG_H
+#pragma once
 
 #include "Define.h"
 #include <string>
@@ -34,10 +33,4 @@ namespace BuiltInConfig
     /// Returns the source directory path when any is specified in the config,
     /// returns the built-in one otherwise
     TC_COMMON_API std::string GetSourceDirectory();
-    /// Returns the path to the mysql executable (`mysql`) when any is specified
-    /// in the config, returns the built-in one otherwise
-    TC_COMMON_API std::string GetMySQLExecutable();
-
 } // namespace BuiltInConfig
-
-#endif // BUILT_IN_CONFIG_H

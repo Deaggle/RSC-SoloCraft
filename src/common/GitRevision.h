@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef __GITREVISION_H__
-#define __GITREVISION_H__
+#pragma once
 
 #include "Define.h"
 
@@ -30,7 +29,6 @@ namespace GitRevision
     TC_COMMON_API char const* GetHostOSVersion();
     TC_COMMON_API char const* GetBuildDirectory();
     TC_COMMON_API char const* GetSourceDirectory();
-    TC_COMMON_API char const* GetMySQLExecutable();
     TC_COMMON_API char const* GetFullDatabase();
     TC_COMMON_API char const* GetFullVersion();
     TC_COMMON_API char const* GetCompanyNameStr();
@@ -38,5 +36,3 @@ namespace GitRevision
     TC_COMMON_API char const* GetFileVersionStr();
     TC_COMMON_API char const* GetProductVersionStr();
 }
-
-#endif

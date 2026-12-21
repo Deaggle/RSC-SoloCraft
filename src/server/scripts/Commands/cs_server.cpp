@@ -26,12 +26,10 @@ EndScriptData */
 #include "Chat.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
-#include "DatabaseLoader.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "Language.h"
 #include "Log.h"
-#include "MySQLThreading.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "RBAC.h"
@@ -140,36 +138,10 @@ public:
         handler->PSendSysMessage("%s", GitRevision::GetFullVersion());
         handler->PSendSysMessage("Using SSL version: %s (library: %s)", OPENSSL_VERSION_TEXT, SSLeay_version(SSLEAY_VERSION));
         handler->PSendSysMessage("Using Boost version: %i.%i.%i", BOOST_VERSION / 100000, BOOST_VERSION / 100 % 1000, BOOST_VERSION % 100);
-        handler->PSendSysMessage("Using MySQL version: %u", MySQL::GetLibraryVersion());
+        handler->PSendSysMessage("Using SQLite version: %s", SQLiteConnection::Version());
         handler->PSendSysMessage("Using CMake version: %s", GitRevision::GetCMakeVersion());
 
         handler->PSendSysMessage("Compiled on: %s", GitRevision::GetHostOSVersion());
-
-        uint32 updateFlags = sConfigMgr->GetIntDefault("Updates.EnableDatabases", DatabaseLoader::DATABASE_NONE);
-        if (!updateFlags)
-            handler->SendSysMessage("Automatic database updates are disabled for all databases!");
-        else
-        {
-            static char const* const databaseNames[3 /*TOTAL_DATABASES*/] =
-            {
-                "Auth",
-                "Characters",
-                "World"
-            };
-
-            std::string availableUpdateDatabases;
-            for (uint32 i = 0; i < 3 /* TOTAL_DATABASES*/; ++i)
-            {
-                if (!(updateFlags & (1 << i)))
-                    continue;
-
-                availableUpdateDatabases += databaseNames[i];
-                if (i != 3 /*TOTAL_DATABASES*/ - 1)
-                    availableUpdateDatabases += ", ";
-            }
-
-            handler->PSendSysMessage("Automatic database updates are enabled for the following databases: %s", availableUpdateDatabases.c_str());
-        }
 
         handler->PSendSysMessage("Worldserver listening connections on port {}", worldPort);
         handler->PSendSysMessage("%s", dbPortOutput.c_str());

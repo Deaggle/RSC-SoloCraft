@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef TRINITY_DEFINE_H
-#define TRINITY_DEFINE_H
+#pragma once
 
 #include "CompilerDefs.h"
 
@@ -75,7 +74,7 @@
 #  define ATTR_PRINTF(F, V)
 #endif //TRINITY_COMPILER == TRINITY_COMPILER_GNU
 
-#ifdef TRINITY_API_USE_DYNAMIC_LINKING
+#if defined(TRINITY_API_USE_DYNAMIC_LINKING) || defined(RSC_DATABASE_SHARED)
 #  if TRINITY_COMPILER == TRINITY_COMPILER_MICROSOFT
 #    define TC_API_EXPORT __declspec(dllexport)
 #    define TC_API_IMPORT __declspec(dllimport)
@@ -102,6 +101,10 @@
 #  define TC_DATABASE_API TC_API_IMPORT
 #endif
 
+#ifndef TRINITY_API_USE_DYNAMIC_LINKING
+#  define TC_SHARED_API
+#  define TC_GAME_API
+#else
 #ifdef TRINITY_API_EXPORT_SHARED
 #  define TC_SHARED_API TC_API_EXPORT
 #else
@@ -112,6 +115,8 @@
 #  define TC_GAME_API TC_API_EXPORT
 #else
 #  define TC_GAME_API TC_API_IMPORT
+#endif
+
 #endif
 
 #define UI64FMTD "%" PRIu64
@@ -133,5 +138,3 @@ typedef uint64_t uint64;
 typedef uint32_t uint32;
 typedef uint16_t uint16;
 typedef uint8_t uint8;
-
-#endif //TRINITY_DEFINE_H

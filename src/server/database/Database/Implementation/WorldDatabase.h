@@ -15,10 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _WORLDDATABASE_H
-#define _WORLDDATABASE_H
+#pragma once
 
-#include "MySQLConnection.h"
+#include "SQLiteConnection.h"
 
 enum WorldDatabaseStatements : uint32
 {
@@ -104,18 +103,12 @@ enum WorldDatabaseStatements : uint32
     MAX_WORLDDATABASE_STATEMENTS
 };
 
-class TC_DATABASE_API WorldDatabaseConnection : public MySQLConnection
+class TC_DATABASE_API WorldDatabaseConnection : public SQLiteConnection
 {
 public:
     typedef WorldDatabaseStatements Statements;
 
-    //- Constructors for sync and async connections
-    WorldDatabaseConnection(MySQLConnectionInfo& connInfo);
-    WorldDatabaseConnection(ProducerConsumerQueue<SQLOperation*>* q, MySQLConnectionInfo& connInfo);
-    ~WorldDatabaseConnection();
+    using SQLiteConnection::SQLiteConnection;
 
-    //- Loads database type specific prepared statements
     void DoPrepareStatements() override;
 };
-
-#endif

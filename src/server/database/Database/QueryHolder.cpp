@@ -18,7 +18,7 @@
 #include "QueryHolder.h"
 #include "Errors.h"
 #include "Log.h"
-#include "MySQLConnection.h"
+#include "SQLiteConnection.h"
 #include "PreparedStatement.h"
 #include "QueryResult.h"
 

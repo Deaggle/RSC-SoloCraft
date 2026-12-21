@@ -65,7 +65,7 @@ void LoadFromDB()
         TC_LOG_INFO("server.loading", ">> Loaded 0 known addons. DB table `addons` is empty!");
 
     oldMSTime = getMSTime();
-    result = CharacterDatabase.Query("SELECT id, name, version, UNIX_TIMESTAMP(timestamp) FROM banned_addons ORDER BY timestamp");
+    result = CharacterDatabase.Query("SELECT id, name, version, CAST(strftime('%s', timestamp) AS INTEGER) FROM banned_addons ORDER BY timestamp");
     if (result)
     {
         uint32 count = 0;

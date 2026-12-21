@@ -17,11 +17,9 @@
 
 #include "PreparedStatement.h"
 #include "Errors.h"
-#include "MySQLConnection.h"
-#include "MySQLPreparedStatement.h"
+#include "SQLiteConnection.h"
 #include "QueryResult.h"
 #include "Log.h"
-#include "MySQLWorkaround.h"
 #include <fmt/chrono.h>
 
 PreparedStatementBase::PreparedStatementBase(uint32 index, uint8 capacity) :

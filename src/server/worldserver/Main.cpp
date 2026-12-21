@@ -32,7 +32,6 @@
 #include "Locales.h"
 #include "MapManager.h"
 #include "Metric.h"
-#include "MySQLThreading.h"
 #include "ObjectAccessor.h"
 #include "OpenSSLCrypto.h"
 #include "OutdoorPvP/OutdoorPvPMgr.h"
@@ -114,7 +113,7 @@ private:
 
 void SignalHandler(boost::system::error_code const& error, int signalNumber);
 std::unique_ptr<Trinity::Net::AsyncAcceptor> StartRaSocketAcceptor(Trinity::Asio::IoContext& ioContext);
-bool StartDB();
+bool StartDB(bool CheckOnly);
 void StopDB();
 void WorldUpdateLoop();
 void ClearOnlineAccounts();
@@ -281,12 +280,12 @@ int main(int argc, char** argv)
     SetProcessPriority("server.worldserver", sConfigMgr->GetIntDefault(CONFIG_PROCESSOR_AFFINITY, 0), sConfigMgr->GetBoolDefault(CONFIG_HIGH_PRIORITY, false));
 
     // Start the databases
-    if (!StartDB())
+    if (!StartDB(vm.count("check-databases") != 0))
         return 1;
 
     std::shared_ptr<void> dbHandle(nullptr, [](void*) { StopDB(); });
 
-    if (vm.count("update-databases-only"))
+    if (vm.count("check-databases"))
         return 0;
 
     // Set server offline (not connectable)
@@ -350,7 +349,7 @@ int main(int argc, char** argv)
 
     // Launch the worldserver listener socket
     uint16 worldPort = uint16(sWorld->getIntConfig(CONFIG_PORT_WORLD));
-    std::string worldListener = sConfigMgr->GetStringDefault("BindIP", "0.0.0.0");
+    std::string worldListener = sConfigMgr->GetStringDefault("BindIP", "127.0.0.1");
 
     int networkThreads = sConfigMgr->GetIntDefault("Network.Threads", 1);
 
@@ -649,12 +648,11 @@ bool LoadRealmInfo(Trinity::Asio::IoContext& ioContext)
 }
 
 /// Initialize connection to the databases
-bool StartDB()
+bool StartDB(bool CheckOnly)
 {
-    MySQL::Library_Init();
 
     // Load databases
-    DatabaseLoader loader("server.worldserver", DatabaseLoader::DATABASE_NONE);
+    DatabaseLoader loader("server.worldserver");
     loader
         .AddDatabase(LoginDatabase, "Login")
         .AddDatabase(CharacterDatabase, "Character")
@@ -662,6 +660,8 @@ bool StartDB()
 
     if (!loader.Load())
         return false;
+    if (CheckOnly)
+        return true;
 
     ///- Get the realm Id from the configuration file
     realm.Id.Realm = sConfigMgr->GetIntDefault("RealmID", 0);
@@ -691,7 +691,6 @@ void StopDB()
     WorldDatabase.Close();
     LoginDatabase.Close();
 
-    MySQL::Library_End();
 }
 
 /// Clear 'online' status for all accounts with characters in this realm
@@ -717,7 +716,7 @@ variables_map GetConsoleArguments(int argc, char** argv, fs::path& configFile, f
                      "use <arg> as configuration file")
         ("config-dir,cd", value<fs::path>(&configDir)->default_value(fs::absolute(_TRINITY_CORE_CONFIG_DIR)),
                      "use <arg> as directory with additional config files")
-        ("update-databases-only,u", "updates databases only")
+        ("check-databases,u", "open SQLite databases and validate prepared statements, then exit")
         ;
 #ifdef _WIN32
     options_description win("Windows platform specific options");

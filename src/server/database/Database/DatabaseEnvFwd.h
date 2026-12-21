@@ -15,14 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef DatabaseEnvFwd_h__
-#define DatabaseEnvFwd_h__
+#pragma once
 
 #include "AsyncCallbackProcessorFwd.h"
 #include <future>
 #include <memory>
 
-struct QueryResultFieldMetadata;
 class Field;
 
 class ResultSet;
@@ -84,12 +82,3 @@ using WorldDatabaseQueryHolder = SQLQueryHolder<WorldDatabaseConnection>;
 
 class SQLQueryHolderCallback;
 bool InvokeAsyncCallbackIfReady(SQLQueryHolderCallback& callback);
-
-// mysql
-struct MySQLHandle;
-struct MySQLResult;
-struct MySQLField;
-struct MySQLBind;
-struct MySQLStmt;
-
-#endif // DatabaseEnvFwd_h__

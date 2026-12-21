@@ -34,7 +34,6 @@
 #include "IPLocation.h"
 #include "GitRevision.h"
 #include "Locales.h"
-#include "MySQLThreading.h"
 #include "OpenSSLCrypto.h"
 #include "ProcessPriority.h"
 #include "RealmList.h"
@@ -81,7 +80,6 @@ void ServiceStatusWatcher(std::weak_ptr<Trinity::Asio::DeadlineTimer> serviceSta
 bool StartDB();
 void StopDB();
 void SignalHandler(std::weak_ptr<Trinity::Asio::IoContext> ioContextRef, boost::system::error_code const& error, int signalNumber);
-void KeepDatabaseAliveHandler(std::weak_ptr<Trinity::Asio::DeadlineTimer> dbPingTimerRef, int32 dbPingInterval, boost::system::error_code const& error);
 void BanExpiryHandler(std::weak_ptr<Trinity::Asio::DeadlineTimer> banExpiryCheckTimerRef, int32 banExpiryCheckInterval, boost::system::error_code const& error);
 variables_map GetConsoleArguments(int argc, char** argv, fs::path& configFile, fs::path& configDir, std::string& winServiceAction);
 
@@ -179,7 +177,7 @@ int main(int argc, char** argv)
 
     std::shared_ptr<void> dbHandle(nullptr, [](void*) { StopDB(); });
 
-    if (vm.count("update-databases-only"))
+    if (vm.count("check-databases"))
         return 0;
 
     sSecretMgr->Initialize();
@@ -202,7 +200,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    std::string bindIp = sConfigMgr->GetStringDefault("BindIP", "0.0.0.0");
+    std::string bindIp = sConfigMgr->GetStringDefault("BindIP", "127.0.0.1");
 
     if (!sAuthSocketMgr.StartNetwork(*ioContext, bindIp, port))
     {
@@ -221,12 +219,6 @@ int main(int argc, char** argv)
 
     // Set process priority according to configuration settings
     SetProcessPriority("server.authserver", sConfigMgr->GetIntDefault(CONFIG_PROCESSOR_AFFINITY, 0), sConfigMgr->GetBoolDefault(CONFIG_HIGH_PRIORITY, false));
-
-    // Enabled a timed callback for handling the database keep alive ping
-    int32 dbPingInterval = sConfigMgr->GetIntDefault("MaxPingTime", 30);
-    std::shared_ptr<Trinity::Asio::DeadlineTimer> dbPingTimer = std::make_shared<Trinity::Asio::DeadlineTimer>(*ioContext);
-    dbPingTimer->expires_after(std::chrono::minutes(dbPingInterval));
-    dbPingTimer->async_wait(std::bind(&KeepDatabaseAliveHandler, std::weak_ptr<Trinity::Asio::DeadlineTimer>(dbPingTimer), dbPingInterval, std::placeholders::_1));
 
     int32 banExpiryCheckInterval = sConfigMgr->GetIntDefault("BanExpiryCheckInterval", 60);
     std::shared_ptr<Trinity::Asio::DeadlineTimer> banExpiryCheckTimer = std::make_shared<Trinity::Asio::DeadlineTimer>(*ioContext);
@@ -250,7 +242,6 @@ int main(int argc, char** argv)
     ioContext->run();
 
     banExpiryCheckTimer->cancel();
-    dbPingTimer->cancel();
 
     TC_LOG_INFO("server.authserver", "Halting process...");
 
@@ -262,12 +253,11 @@ int main(int argc, char** argv)
 /// Initialize connection to the database
 bool StartDB()
 {
-    MySQL::Library_Init();
 
     // Load databases
     // NOTE: While authserver is singlethreaded you should keep synch_threads == 1.
     // Increasing it is just silly since only 1 will be used ever.
-    DatabaseLoader loader("server.authserver", DatabaseLoader::DATABASE_NONE);
+    DatabaseLoader loader("server.authserver");
     loader
         .AddDatabase(LoginDatabase, "Login");
 
@@ -283,7 +273,6 @@ bool StartDB()
 void StopDB()
 {
     LoginDatabase.Close();
-    MySQL::Library_End();
 }
 
 void SignalHandler(std::weak_ptr<Trinity::Asio::IoContext> ioContextRef, boost::system::error_code const& error, int /*signalNumber*/)
@@ -291,21 +280,6 @@ void SignalHandler(std::weak_ptr<Trinity::Asio::IoContext> ioContextRef, boost::
     if (!error)
         if (std::shared_ptr<Trinity::Asio::IoContext> ioContext = ioContextRef.lock())
             ioContext->stop();
-}
-
-void KeepDatabaseAliveHandler(std::weak_ptr<Trinity::Asio::DeadlineTimer> dbPingTimerRef, int32 dbPingInterval, boost::system::error_code const& error)
-{
-    if (!error)
-    {
-        if (std::shared_ptr<Trinity::Asio::DeadlineTimer> dbPingTimer = dbPingTimerRef.lock())
-        {
-            TC_LOG_DEBUG("sql.driver", "Ping MySQL to keep connection alive");
-            LoginDatabase.KeepAlive();
-
-            dbPingTimer->expires_after(std::chrono::minutes(dbPingInterval));
-            dbPingTimer->async_wait(std::bind(&KeepDatabaseAliveHandler, dbPingTimerRef, dbPingInterval, std::placeholders::_1));
-        }
-    }
 }
 
 void BanExpiryHandler(std::weak_ptr<Trinity::Asio::DeadlineTimer> banExpiryCheckTimerRef, int32 banExpiryCheckInterval, boost::system::error_code const& error)
@@ -352,7 +326,7 @@ variables_map GetConsoleArguments(int argc, char** argv, fs::path& configFile, f
                      "use <arg> as configuration file")
         ("config-dir,cd", value<fs::path>(&configDir)->default_value(fs::absolute(_TRINITY_REALM_CONFIG_DIR)),
             "use <arg> as directory with additional config files")
-        ("update-databases-only,u", "updates databases only")
+        ("check-databases,u", "open SQLite databases and validate prepared statements, then exit")
         ;
 #if TRINITY_PLATFORM == TRINITY_PLATFORM_WINDOWS
     options_description win("Windows platform specific options");

@@ -23,7 +23,6 @@
 #include "Implementation/WorldDatabase.h"
 #include "Implementation/CharacterDatabase.h"
 #include "Log.h"
-#include "MySQLPreparedStatement.h"
 #include "PreparedStatement.h"
 #include "ProducerConsumerQueue.h"
 #include "QueryCallback.h"
@@ -31,76 +30,22 @@
 #include "QueryResult.h"
 #include "SQLOperation.h"
 #include "Transaction.h"
-#include "MySQLWorkaround.h"
-#include <mysqld_error.h>
 #ifdef TRINITY_DEBUG
 #include <sstream>
 #include <boost/stacktrace.hpp>
 #endif
-
-static consteval uint32 ParseVersionString(std::string_view chars)
-{
-    uint32 result = 0;
-    uint32 partialResult = 0;
-    uint32 multiplier = 10000;
-    for (std::size_t i =  0; i < chars.length(); ++i)
-    {
-        char c = chars[i];
-        if (c == '.')
-        {
-            if (multiplier < 100)
-                throw "Too many . characters in version string";
-
-            result += partialResult * multiplier;
-            multiplier /= 100;
-            partialResult = 0;
-        }
-        else if (c >= '0' && c <= '9')
-        {
-            partialResult *= 10;
-            partialResult += c - '0';
-        }
-        else
-            throw "Invalid input character";
-    }
-
-    result += partialResult * multiplier;
-
-    return result;
-}
-
-class PingOperation : public SQLOperation
-{
-    //! Operation for idle delaythreads
-    bool Execute() override
-    {
-        m_conn->Ping();
-        return true;
-    }
-};
 
 template <class T>
 DatabaseWorkerPool<T>::DatabaseWorkerPool()
     : _queue(new ProducerConsumerQueue<SQLOperation*>()),
       _async_threads(0), _synch_threads(0)
 {
-    // We only need check compiled version match on Windows
-    // because on other platforms ABI compatibility is ensured by SOVERSION
-    // and Windows MySQL releases don't even have abi-version-like component in their dll file name
-#if TRINITY_PLATFORM == TRINITY_PLATFORM_WINDOWS
-#if defined(LIBMARIADB) && MARIADB_PACKAGE_VERSION_ID >= 30200
-#define TRINITY_COMPILED_CLIENT_VERSION MARIADB_PACKAGE_VERSION_ID
-#else
-#define TRINITY_COMPILED_CLIENT_VERSION MYSQL_VERSION_ID
-#endif
-    WPFatal(mysql_get_client_version() == TRINITY_COMPILED_CLIENT_VERSION, "Used " TRINITY_MYSQL_FLAVOR " library version (%s id %lu) does not match the version id used to compile TrinityCore (id %u). Search on forum for TCE00011.", mysql_get_client_info(), mysql_get_client_version(), TRINITY_COMPILED_CLIENT_VERSION);
-#undef TRINITY_COMPILED_CLIENT_VERSION
-#endif
 }
 
 template <class T>
 DatabaseWorkerPool<T>::~DatabaseWorkerPool()
 {
+    _connections[IDX_ASYNC].clear();
     _queue->Cancel();
 }
 
@@ -108,7 +53,7 @@ template <class T>
 void DatabaseWorkerPool<T>::SetConnectionInfo(std::string const& infoString,
     uint8 const asyncThreads, uint8 const synchThreads)
 {
-    _connectionInfo = std::make_unique<MySQLConnectionInfo>(infoString);
+    _connectionInfo = std::make_unique<SQLiteConnectionInfo>(infoString);
 
     _async_threads = asyncThreads;
     _synch_threads = synchThreads;
@@ -145,7 +90,6 @@ void DatabaseWorkerPool<T>::Close()
 {
     TC_LOG_INFO("sql.driver", "Closing down DatabasePool '{}'.", GetDatabaseName());
 
-    //! Closes the actualy MySQL connection.
     _connections[IDX_ASYNC].clear();
 
     TC_LOG_INFO("sql.driver", "Asynchronous connections on DatabasePool '{}' terminated. "
@@ -189,9 +133,9 @@ bool DatabaseWorkerPool<T>::PrepareStatements()
                 if (_preparedStatementSize[i] > 0)
                     continue;
 
-                if (MySQLPreparedStatement* stmt = connection->m_stmts[i].get())
+                if (connection->m_stmts[i])
                 {
-                    uint32 const paramCount = stmt->GetParameterCount();
+                    uint32 const paramCount = connection->ParameterCount(i);
 
                     // TC only supports uint8 indices.
                     ASSERT(paramCount < std::numeric_limits<uint8>::max());
@@ -330,30 +274,10 @@ template <class T>
 void DatabaseWorkerPool<T>::DirectCommitTransaction(SQLTransaction<T>& transaction)
 {
     T* connection = GetFreeConnection();
-    int errorCode = connection->ExecuteTransaction(transaction);
-    if (!errorCode)
-    {
-        connection->Unlock();      // OK, operation succesful
-        return;
-    }
-
-    //! Handle MySQL Errno 1213 without extending deadlock to the core itself
-    /// @todo More elegant way
-    if (errorCode == ER_LOCK_DEADLOCK)
-    {
-        //todo: handle multiple sync threads deadlocking in a similar way as async threads
-        uint8 loopBreaker = 5;
-        for (uint8 i = 0; i < loopBreaker; ++i)
-        {
-            if (!connection->ExecuteTransaction(transaction))
-                break;
-        }
-    }
-
-    //! Clean up now.
-    transaction->Cleanup();
-
+    bool success = connection->ExecuteTransaction(transaction);
     connection->Unlock();
+    if (!success)
+        transaction->Cleanup();
 }
 
 template <class T>
@@ -365,34 +289,8 @@ PreparedStatement<T>* DatabaseWorkerPool<T>::GetPreparedStatement(PreparedStatem
 template <class T>
 void DatabaseWorkerPool<T>::EscapeString(std::string& str)
 {
-    if (str.empty())
-        return;
-
-    char* buf = new char[str.size() * 2 + 1];
-    EscapeString(buf, str.c_str(), uint32(str.size()));
-    str = buf;
-    delete[] buf;
-}
-
-template <class T>
-void DatabaseWorkerPool<T>::KeepAlive()
-{
-    //! Ping synchronous connections
-    for (auto& connection : _connections[IDX_SYNCH])
-    {
-        if (connection->LockIfReady())
-        {
-            connection->Ping();
-            connection->Unlock();
-        }
-    }
-
-    //! Assuming all worker threads are free, every worker thread will receive 1 ping operation request
-    //! If one or more worker threads are busy, the ping operations will not be split evenly, but this doesn't matter
-    //! as the sole purpose is to prevent connections from idling.
-    auto const count = _connections[IDX_ASYNC].size();
-    for (uint8 i = 0; i < count; ++i)
-        Enqueue(new PingOperation);
+    for (size_t pos = 0; (pos = str.find('\'', pos)) != std::string::npos; pos += 2)
+        str.insert(pos, 1, '\'');
 }
 
 template <class T>
@@ -419,28 +317,11 @@ uint32 DatabaseWorkerPool<T>::OpenConnections(InternalIndex type, uint8 numConne
             _connections[type].clear();
             return error;
         }
-        else if (uint32 serverVersion = connection->GetServerVersion(); serverVersion < ParseVersionString(TRINITY_REQUIRED_MYSQL_VERSION))
-        {
-            TC_LOG_ERROR("sql.driver", "TrinityCore does not support " TRINITY_MYSQL_FLAVOR " versions below " TRINITY_REQUIRED_MYSQL_VERSION " (found id {}, need id >= {}), please update your " TRINITY_MYSQL_FLAVOR " server", serverVersion, ParseVersionString(TRINITY_REQUIRED_MYSQL_VERSION));
-            return 1;
-        }
-        else
-        {
-            _connections[type].push_back(std::move(connection));
-        }
+        _connections[type].push_back(std::move(connection));
     }
 
     // Everything is fine
     return 0;
-}
-
-template <class T>
-unsigned long DatabaseWorkerPool<T>::EscapeString(char* to, char const* from, unsigned long length)
-{
-    if (!to || !from || !length)
-        return 0;
-
-    return _connections[IDX_SYNCH].front()->EscapeString(to, from, length);
 }
 
 template <class T>

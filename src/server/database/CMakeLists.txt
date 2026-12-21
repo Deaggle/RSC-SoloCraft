@@ -20,9 +20,29 @@ endif()
 
 GroupSources(${CMAKE_CURRENT_SOURCE_DIR})
 
-add_library(database
-  ${PRIVATE_SOURCES}
-)
+if(APPLE AND HOMEBREW_PREFIX AND NOT SQLite3_ROOT)
+  set(SQLite3_ROOT "${HOMEBREW_PREFIX}/opt/sqlite")
+endif()
+set(CMAKE_FIND_LIBRARY_SUFFIXES "${CMAKE_STATIC_LIBRARY_SUFFIX}")
+find_package(SQLite3 3.37 REQUIRED)
+if(NOT TARGET SQLite3::SQLite3)
+  add_library(SQLite3::SQLite3 ALIAS SQLite::SQLite3)
+endif()
+if(NOT WIN32 AND NOT SQLite3_LIBRARY MATCHES "\\.a$")
+  message(FATAL_ERROR "RSC.Database requires a static SQLite3 archive")
+endif()
+
+add_library(database SHARED ${PRIVATE_SOURCES})
+set_target_properties(database PROPERTIES PREFIX "" OUTPUT_NAME "RSC.Database")
+if(NOT BUILD_SHARED_LIBS)
+  target_compile_definitions(database PUBLIC RSC_DATABASE_SHARED)
+  target_compile_definitions(common PRIVATE RSC_DATABASE_SHARED)
+endif()
+if(APPLE)
+  target_link_options(database PRIVATE "LINKER:-unexported_symbol,_sqlite3*")
+endif()
+add_executable(rsc-check-auth EXCLUDE_FROM_ALL "${PROJECT_SOURCE_DIR}/Tools/Migration/CheckAuth.cpp")
+target_link_libraries(rsc-check-auth PRIVATE database)
 
 CollectIncludeDirectories(
   ${CMAKE_CURRENT_SOURCE_DIR}
@@ -39,7 +59,7 @@ target_include_directories(database
 target_link_libraries(database
   PRIVATE
     trinity-core-interface
-    mysql
+    SQLite3::SQLite3 ${CMAKE_DL_LIBS}
   PUBLIC
     common)
 
@@ -49,16 +69,10 @@ set_target_properties(database
     DEFINE_SYMBOL TRINITY_API_EXPORT_DATABASE
     FOLDER "server")
 
-if(BUILD_SHARED_LIBS)
-  if(UNIX)
-    install(TARGETS database
-      LIBRARY
-        DESTINATION lib)
-  elseif(WIN32)
-    install(TARGETS database
-      RUNTIME
-        DESTINATION "${CMAKE_INSTALL_PREFIX}")
-  endif()
+if(UNIX)
+  install(TARGETS database LIBRARY DESTINATION lib)
+elseif(WIN32)
+  install(TARGETS database RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}")
 endif()
 
 # Generate precompiled header

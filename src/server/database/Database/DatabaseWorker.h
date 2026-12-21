@@ -15,36 +15,30 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _WORKERTHREAD_H
-#define _WORKERTHREAD_H
+#pragma once
 
 #include "Define.h"
-#include <atomic>
 #include <thread>
 
 template <typename T>
 class ProducerConsumerQueue;
 
-class MySQLConnection;
+class SQLiteConnection;
 class SQLOperation;
 
 class TC_DATABASE_API DatabaseWorker
 {
     public:
-        DatabaseWorker(ProducerConsumerQueue<SQLOperation*>* newQueue, MySQLConnection* connection);
+        DatabaseWorker(ProducerConsumerQueue<SQLOperation*>* newQueue, SQLiteConnection* connection);
         ~DatabaseWorker();
 
     private:
         ProducerConsumerQueue<SQLOperation*>* _queue;
-        MySQLConnection* _connection;
+        SQLiteConnection* _connection;
 
         void WorkerThread();
         std::thread _workerThread;
 
-        std::atomic<bool> _cancelationToken;
-
         DatabaseWorker(DatabaseWorker const& right) = delete;
         DatabaseWorker& operator=(DatabaseWorker const& right) = delete;
 };
-
-#endif

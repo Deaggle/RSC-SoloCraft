@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _SQLOPERATION_H
-#define _SQLOPERATION_H
+#pragma once
 
 #include "Define.h"
 #include "DatabaseEnvFwd.h"
@@ -42,7 +41,7 @@ struct SQLElementData
     SQLElementDataType type;
 };
 
-class MySQLConnection;
+class SQLiteConnection;
 
 class TC_DATABASE_API SQLOperation
 {
@@ -56,13 +55,11 @@ class TC_DATABASE_API SQLOperation
             return 0;
         }
         virtual bool Execute() = 0;
-        virtual void SetConnection(MySQLConnection* con) { m_conn = con; }
+        virtual void SetConnection(SQLiteConnection* con) { m_conn = con; }
 
-        MySQLConnection* m_conn;
+        SQLiteConnection* m_conn;
 
     private:
         SQLOperation(SQLOperation const& right) = delete;
         SQLOperation& operator=(SQLOperation const& right) = delete;
 };
-
-#endif

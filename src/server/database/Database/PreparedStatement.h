@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _PREPAREDSTATEMENT_H
-#define _PREPAREDSTATEMENT_H
+#pragma once
 
 #include "Define.h"
 #include "Duration.h"
@@ -95,7 +94,7 @@ class TC_DATABASE_API PreparedStatementBase
     protected:
         uint32 m_index;
 
-        //- Buffer of parameters, not tied to MySQL in any way yet
+        // Values are bound when the worker executes this statement.
         std::vector<PreparedStatementData> statement_data;
 
         PreparedStatementBase(PreparedStatementBase const& right) = delete;
@@ -130,4 +129,3 @@ class TC_DATABASE_API PreparedStatementTask : public SQLOperation
         bool m_has_result;
         PreparedQueryResultPromise* m_result;
 };
-#endif

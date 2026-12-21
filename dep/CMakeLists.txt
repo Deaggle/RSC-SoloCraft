@@ -28,7 +28,6 @@ if(SERVERS OR TOOLS)
 endif()
 
 if(SERVERS)
-  add_subdirectory(mysql)
   add_subdirectory(readline)
   add_subdirectory(gsoap)
 endif()

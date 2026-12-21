@@ -15,8 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _TRANSACTION_H
-#define _TRANSACTION_H
+#pragma once
 
 #include "Define.h"
 #include "DatabaseEnvFwd.h"
@@ -30,7 +29,7 @@
 class TC_DATABASE_API TransactionBase
 {
     friend class TransactionTask;
-    friend class MySQLConnection;
+    friend class SQLiteConnection;
 
     template <typename T>
     friend class DatabaseWorkerPool;
@@ -81,11 +80,8 @@ class TC_DATABASE_API TransactionTask : public SQLOperation
 
     protected:
         bool Execute() override;
-        int TryExecute();
-        void CleanupOnFailure();
 
         std::shared_ptr<TransactionBase> m_trans;
-        static std::mutex _deadlockLock;
 };
 
 class TC_DATABASE_API TransactionWithResultTask : public TransactionTask
@@ -121,5 +117,3 @@ public:
 };
 
 inline bool InvokeAsyncCallbackIfReady(TransactionCallback& callback) { return callback.InvokeIfReady(); }
-
-#endif

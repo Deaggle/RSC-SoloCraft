@@ -39,7 +39,6 @@
 #define TRINITY_BUILD_CMAKE_BUILD_DIRECTORY     R"(@BUILDDIR@)"
 
 // Database updater base information
-#define DATABASE_MYSQL_EXECUTABLE   R"(@MYSQL_EXECUTABLE@)"
 #define DATABASE_FULL_DATABASE      "TDB_full_world_335.26091_2026_09_09.sql"
 
 // Windows resource defines
