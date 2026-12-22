@@ -139,6 +139,65 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
                 self.assertEqual(db.execute("SELECT port,flag & 2 FROM realmlist").fetchall(), [(self.world, 0)])
 
+    @unittest.skipUnless(os.environ.get("RSC_TEST_BOTTLE"), "requires a disposable Whisky bottle and RSCClientTest")
+    def test_warcraftxl_startup(self):
+        import shutil
+
+        binaries = ROOT / "build-wxl-client"
+        profile = self.root / "Test client"
+        extension = profile / "Extensions/RSCClient"
+        extension.mkdir(parents=True)
+        shutil.copy2(binaries / "RSCClient.dll", extension)
+        host = profile / "RSCClientTest.exe"
+        shutil.copy2(binaries / host.name, host)
+        shutil.copy2(host, profile / "RSC.Runtime.exe")
+        realm = profile / "Data/enUS/realmlist.wtf"
+        realm.parent.mkdir(parents=True)
+        realm.write_text("set realmlist 127.0.0.1\n")
+        settings = profile / "WTF/Config.wtf"
+        settings.parent.mkdir()
+        settings.write_text('SET realmList "other.invalid"\n')
+
+        # Use the same test binary as a child to verify the Windows PID and working directory.
+        wine = Path(self.env.get("RSC_WINE", Path.home() / "Library/Application Support/com.franke.Whisky/Libraries/Wine/bin/wine64"))
+        bottle = self.env["RSC_TEST_BOTTLE"]
+        env = dict(self.env, WINEPREFIX=bottle, WINEDEBUG="-all", WINEMSYNC="1",
+                   RSC_RUNTIME_HOME="Z:" + str(profile).replace("/", "\\"))
+        env.pop("RSC_MAC_SESSION", None)
+        with self.log.open("wb") as output:
+            def run_host():
+                return subprocess.run([wine, host.name], cwd=profile, env=env, stdout=output,
+                                      stderr=subprocess.STDOUT, timeout=90).returncode
+
+            self.assertEqual(run_host(), 7)
+            self.assertFalse((profile / "child.pid").exists())
+            settings.write_text('SET realmList "127.0.0.1"\n')
+            self.assertEqual(run_host(), 0, self.log.read_bytes()[-1000:])
+
+        # The Mac bridge must use only this test's databases and ephemeral ports.
+        self.command()
+        self.config.write_text(self.config.read_text().replace("local/sqlite", str(self.data)))
+        env = dict(self.env, RSC_WINEPREFIX=bottle, RSC_CLIENT=str(host))
+        with self.log.open("wb") as output:
+            process = subprocess.Popen([ROOT / "Tools/Mac/run.sh", "--background", "-c", self.config],
+                                       env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 100
+            while b"RSC.Runtime ready" not in self.log.read_bytes():
+                if process.poll() is not None or time.monotonic() > deadline:
+                    self.fail(self.log.read_bytes()[-1500:])
+                time.sleep(0.2)
+            log = self.log.read_bytes()
+            self.assertLess(log.index(b"Requested the native macOS runtime"), log.index(b"RSC.Runtime ready"))
+            for port in (self.auth, self.world):
+                with socket.create_connection(("127.0.0.1", port), timeout=3):
+                    pass
+        finally:
+            (profile / "finish").touch()
+            process.wait(timeout=45)
+        self.assertEqual(process.returncode, 0, self.log.read_bytes()[-1500:])
+        self.assert_stopped()
+
     def test_create_default_profile(self):
         with closing(sqlite3.connect(self.data / "auth.db")) as db:
             db.execute("PRAGMA foreign_keys = ON")
