@@ -8,10 +8,22 @@ runtime="$root/build-warcraftxl/bin/Release/bin/RSC.Runtime"
 client=${RSC_CLIENT:-"$root/local/client/Wow.exe"}
 wine=${RSC_WINE:-"$HOME/Library/Application Support/com.franke.Whisky/Libraries/Wine/bin/wine64"}
 
-if [ "${1:-}" = "--background" ]; then
-    export WC_BACKGROUND=1
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --background) export WC_BACKGROUND=1 ;;
+        --warcraftxl)
+            client="$root/local/client-wxl/Wow.exe"
+            for file in WarcraftXL.dll Extensions/RSCClient/RSCClient.dll; do
+                if [ ! -s "$root/local/client-wxl/$file" ]; then
+                    echo "Missing local/client-wxl/$file. See doc/WarcraftXL.md." >&2
+                    exit 1
+                fi
+            done
+            ;;
+        *) break ;;
+    esac
     shift
-fi
+done
 
 if [ ! -f "$client" ]; then
     echo "Missing Windows client. Check RSC_CLIENT." >&2
@@ -92,6 +104,7 @@ if [ -n "$session" ]; then
         sleep 0.1
         attempts=$((attempts + 1))
     done
+    echo "RSCClient requested the native runtime (Wine PID $game)."
 fi
 
 "$runtime" --client-pid "$game" "$@" &
